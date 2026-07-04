@@ -1,0 +1,32 @@
+{
+    "input_dir": "D:\\Desktop\\UnB\\GDS\\2026.1\\Presença 2026.1\\v2",
+    "output_dir": "eventos_2026_1_test1",
+    "output_format": "xlsx",
+    "include_origin": true,
+    "column_mapping": {
+        "NOME": [
+            "NOME COMPLETO",
+            "NOME",
+            "NOME_COMPLETO"
+        ],
+        "MATRICULA": [
+            "MATRÍCULA",
+            "MATRICULA"
+        ],
+        "EMAIL": [
+            "EMAIL",
+            "ENDEREÇO DE E-MAIL"
+        ],
+        "ORIGEM": [
+            "ARQUIVO_ORIGEM",
+            "ORIGEM"
+        ]
+    },
+    "validations": [
+        {
+            "column": "MATRICULA",
+            "regex": "^\\d{9}$",
+            "error_message": "A matrícula diferente de 9 dígitos numéricos."
+        }
+    ]
+}
