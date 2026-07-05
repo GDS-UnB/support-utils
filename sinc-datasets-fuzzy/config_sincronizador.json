@@ -1,0 +1,13 @@
+{
+    "target_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\sinc-datasets-fuzzy\\Inconformidades_Regras.xlsx",
+    "reference_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\sinc-datasets-fuzzy\\alunos_DSC0172.csv",
+    "join_keys": {
+        "target": "NOME",
+        "reference": "NOME"
+    },
+    "columns_to_update": {
+        "MATRICULA": "MATRICULA"
+    },
+    "fuzzy_matching": true,
+    "fuzzy_threshold": 90
+}
