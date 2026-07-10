@@ -27,11 +27,11 @@ def read_file(file_path: Path) -> pd.DataFrame:
     try:
         if file_path.suffix.lower() == '.csv':
             try:
-                return pd.read_csv(file_path, encoding='utf-8-sig')
+                return pd.read_csv(file_path, encoding='utf-8-sig', dtype=str)
             except UnicodeDecodeError:
-                return pd.read_csv(file_path, encoding='latin-1')
+                return pd.read_csv(file_path, encoding='latin-1', dtype=str)
         elif file_path.suffix.lower() == '.xlsx':
-            return pd.read_excel(file_path, engine='openpyxl')
+            return pd.read_excel(file_path, engine='openpyxl', dtype=str)
         else:
             logger.warning(f"Formato não suportado: {file_path.name}")
             return pd.DataFrame()
@@ -50,6 +50,15 @@ def normalize_text(text) -> str:
     text = re.sub(r'[^\w\s]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
+
+def clean_col_value(val) -> str:
+    """Limpa valores de coluna (remove .0 de floats convertidos)."""
+    if pd.isna(val):
+        return ""
+    v = str(val).strip()
+    if v.endswith(".0"):
+        v = v[:-2]
+    return v.upper()
 
 def perform_cascading_match(df_target: pd.DataFrame, df_ref: pd.DataFrame, config: dict):
     target_key = str(config['join_keys']['target']).strip().upper()
@@ -82,7 +91,15 @@ def perform_cascading_match(df_target: pd.DataFrame, df_ref: pd.DataFrame, confi
     # Recomendado que a base de gabarito não tenha nomes duplicados para a chave
     ref_dict = ref.drop_duplicates(subset=['__norm_key'], keep='first').set_index('__norm_key').to_dict('index')
     ref_keys_list = list(ref_dict.keys())
-    
+    # Dicionário com conjuntos de valores válidos (gabarito) para validação prévia
+    valid_ref_values = {
+        r_col: set(ref[r_col].apply(clean_col_value))
+        for r_col in update_cols.values()
+    }
+    # Remover string vazia do set se existir
+    for s in valid_ref_values.values():
+        s.discard("")
+
     # Preparar colunas de log
     target['MATCH_METHOD'] = 'Sem Match'
     target['MATCH_CONFIDENCE'] = 0.0
@@ -90,7 +107,26 @@ def perform_cascading_match(df_target: pd.DataFrame, df_ref: pd.DataFrame, confi
 
     for idx, row in target.iterrows():
         t_name = row['__norm_key']
-        matched = False
+        
+        # Verificar se as colunas a serem alteradas já possuem valores correspondentes ao gabarito
+        already_synced = False
+        if update_cols:
+            synced_count = 0
+            for t_col, r_col in update_cols.items():
+                t_val = row.get(t_col)
+                val_str = clean_col_value(t_val)
+                if val_str and val_str in valid_ref_values[r_col]:
+                    synced_count += 1
+            
+            # Se todas as colunas de update desta linha já contêm valores válidos presentes no gabarito
+            if synced_count > 0 and synced_count == len(update_cols):
+                already_synced = True
+                
+        if already_synced:
+            target.at[idx, 'MATCH_METHOD'] = 'Já Preenchido (Gabarito)'
+            target.at[idx, 'MATCH_CONFIDENCE'] = 100.0
+            target.at[idx, 'MATCHED_NAME_IN_REF'] = 'Validação direta da coluna'
+            continue
         
         # Passo 1: Exact Match
         if t_name in ref_dict:
