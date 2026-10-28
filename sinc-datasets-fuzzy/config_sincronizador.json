@@ -1,13 +1,13 @@
 {
-    "target_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\sinc-datasets-fuzzy\\Inconformidades_Regras.xlsx",
-    "reference_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\sinc-datasets-fuzzy\\alunos_DSC0172.csv",
+    "target_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\dados\\2026-2\\eventos\\presenca-26-2-raw\\eventos_2026_2\\Inconformidades_Regras.xlsx",
+    "reference_file": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\output_\\listapresenca_unificado.csv",
     "join_keys": {
         "target": "NOME",
         "reference": "NOME"
     },
     "columns_to_update": {
-        "MATRICULA": "MATRICULA"
+        "MATRICULA": "MATRÍCULA"
     },
     "fuzzy_matching": true,
-    "fuzzy_threshold": 90
+    "fuzzy_threshold": 95
 }

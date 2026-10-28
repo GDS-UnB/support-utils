@@ -56,3 +56,11 @@ def converter_pdf_para_csv_unificado(pdf_path):
     sys.stdout.write(f"Total de linhas no CSV unificado: {total_linhas}\n")
 
     return csv_unificado, total_linhas
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("Uso: python pdfToCsv.py <caminho_do_arquivo.pdf>")
+        sys.exit(1)
+
+    pdf_path = sys.argv[1]
+    converter_pdf_para_csv_unificado(pdf_path)
