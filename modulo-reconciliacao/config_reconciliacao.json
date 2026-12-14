@@ -1,0 +1,55 @@
+{
+  "_ajuda": "Configure abaixo os caminhos das planilhas. Veja outros cenários prontos em exemplos_config/ ou use executar_reconciliacao.bat (opção 2) para escolher por janelas.",
+  "contexto": {
+    "titulo_relatorio": "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App",
+    "nome_base_principal": "SR",
+    "nome_base_candidata": "App"
+  },
+  "arquivos": {
+    "base_principal": "dados/2026-2/fechamento/Notas_DSC0172_SRs.csv",
+    "base_candidata": "dados/2026-2/fechamento/notas_parciais_metabase_14_12_26.csv",
+    "base_referencia_oficial": "dados/2026-2/lista_transformada/listapresenca_unificado.csv",
+    "pasta_saida": "dados/2026-2/fechamento/reconciliacao_output",
+    "nome_relatorio": "Reconciliacao_SR_App.xlsx"
+  },
+  "colunas": {
+    "principal_id": "matricula",
+    "principal_nome": "nome",
+    "principal_email": "",
+    "principal_extras": [
+      "NotaFinal"
+    ],
+    "candidata_id": "matricula_limpa",
+    "candidata_nome": "nome",
+    "candidata_email": "email",
+    "candidata_valor_prioridade": "nota_parcial_100",
+    "candidata_extras": [
+      "usuario_id",
+      "identificador_externo",
+      "nota_parcial_100",
+      "nota_parcial_10",
+      "qtd_quizzes_realizados",
+      "semanas_reportadas",
+      "total_reportes"
+    ],
+    "referencia_id": "MATRÍCULA",
+    "referencia_nome": "NOME"
+  },
+  "opcoes": {
+    "filtrar_candidatos_ativos": true,
+    "valor_minimo_ativo": 0.0,
+    "colunas_atividade_extra": [
+      "qtd_quizzes_realizados",
+      "total_reportes"
+    ],
+    "tamanho_id_esperado": 9,
+    "distancia_maxima_id": 2,
+    "limiar_fuzzy_revisao_manual": 85,
+    "dominios_institucionais": [
+      "unb.br"
+    ],
+    "bloquear_id_divergente_sem_referencia": false,
+    "buscar_em_inativos_quando_sem_match": true,
+    "abrir_relatorio_ao_finalizar": false
+  }
+}

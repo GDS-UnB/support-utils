@@ -1,0 +1,583 @@
+"""Motor genérico de reconciliação multi-sinal em duas passadas com Blocker e DIP."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from typing import Any, Protocol, Sequence
+
+import pandas as pd
+
+from .models import (
+    CandidateRecord,
+    MatchContext,
+    MatchEvaluation,
+    ReconciliationOptions,
+    ReconciliationResult,
+    ReferenceIndex,
+    TargetRecord,
+)
+from .normalizers import (
+    classify_identifier_error,
+    clean_digits,
+    email_domain,
+    email_local_alpha,
+    extract_long_digit_sequences,
+    normalize_name,
+    parse_float,
+    significant_tokens,
+    string_bigrams,
+)
+from .readers import COLUMN_ALIASES, detect_column, resolve_extra_columns
+from .rules import (
+    DefaultInactiveRecordMatcher,
+    InactiveRecordMatcher,
+    RulePipeline,
+    create_default_registry,
+)
+
+
+class CandidateBlocker(Protocol):
+    """Contrato Strategy para pré-filtrar candidatos sem perda (reduz custo quadrático)."""
+
+    def build(self, candidates: Sequence[CandidateRecord]) -> None:
+        ...
+
+    def get_candidates(self, target: TargetRecord) -> Sequence[CandidateRecord]:
+        ...
+
+
+class FullScanBlocker:
+    """Estratégia sem filtro (O(N*M)); segura para pipelines com regras customizadas arbitrárias."""
+
+    def __init__(self) -> None:
+        self._all: tuple[CandidateRecord, ...] = ()
+
+    def build(self, candidates: Sequence[CandidateRecord]) -> None:
+        self._all = tuple(candidates)
+
+    def get_candidates(self, target: TargetRecord) -> Sequence[CandidateRecord]:
+        return self._all
+
+
+class MultiKeyBlocker:
+    """Blocker sem perda para R0–R9 usando ID, e-mail, sequências numéricas e bigramas do 1º token."""
+
+    def __init__(self) -> None:
+        self._by_id: dict[str, list[CandidateRecord]] = defaultdict(list)
+        self._by_email: dict[str, list[CandidateRecord]] = defaultdict(list)
+        self._by_email_digits: dict[str, list[CandidateRecord]] = defaultdict(list)
+        self._by_first_bigram: dict[str, list[CandidateRecord]] = defaultdict(list)
+
+    def build(self, candidates: Sequence[CandidateRecord]) -> None:
+        self._by_id.clear()
+        self._by_email.clear()
+        self._by_email_digits.clear()
+        self._by_first_bigram.clear()
+
+        for cand in candidates:
+            if cand.identifier:
+                self._by_id[cand.identifier].append(cand)
+            if cand.email_low:
+                self._by_email[cand.email_low].append(cand)
+                for seq in extract_long_digit_sequences(cand.email_low):
+                    self._by_email_digits[seq].append(cand)
+            if cand.first_token:
+                for bg in string_bigrams(cand.first_token):
+                    self._by_first_bigram[bg].append(cand)
+
+    def get_candidates(self, target: TargetRecord) -> Sequence[CandidateRecord]:
+        seen: set[int] = set()
+        result: list[CandidateRecord] = []
+
+        def add_all(items: Sequence[CandidateRecord]) -> None:
+            for item in items:
+                if item.idx not in seen:
+                    seen.add(item.idx)
+                    result.append(item)
+
+        if target.identifier:
+            add_all(self._by_id.get(target.identifier, ()))
+            add_all(self._by_email_digits.get(target.identifier, ()))
+        if target.email_low:
+            add_all(self._by_email.get(target.email_low, ()))
+            for seq in extract_long_digit_sequences(target.email_low):
+                add_all(self._by_id.get(seq, ()))
+        if target.first_token:
+            for bg in string_bigrams(target.first_token):
+                add_all(self._by_first_bigram.get(bg, ()))
+
+        return result
+
+
+class ReferenceIndexBuilder:
+    """Constrói o índice oficial de referência para proteção anti-colisão."""
+
+    @staticmethod
+    def build(
+        df_ref: pd.DataFrame | None, col_id: str | None, col_nome: str | None
+    ) -> ReferenceIndex:
+        if df_ref is None or df_ref.empty or not col_id or not col_nome:
+            return ReferenceIndex(enabled=False)
+
+        by_identifier: dict[str, str] = {}
+        name_counts: Counter[tuple[str, ...]] = Counter()
+        first_surname_counts: Counter[tuple[str, str]] = Counter()
+
+        for _, row in df_ref.iterrows():
+            ident = clean_digits(row[col_id])
+            norm = normalize_name(row[col_nome])
+            toks = tuple(significant_tokens(norm))
+            if ident:
+                by_identifier[ident] = str(row[col_nome]).strip()
+            if toks:
+                name_counts[toks] += 1
+                first = toks[0]
+                for s in set(toks[1:]):
+                    first_surname_counts[(first, s)] += 1
+
+        return ReferenceIndex(
+            by_identifier=by_identifier,
+            name_counts=name_counts,
+            first_surname_counts=first_surname_counts,
+            enabled=True,
+        )
+
+
+class CandidateRecordsLoader:
+    """Converte o DataFrame da base candidata em registros ativos e inativos."""
+
+    @staticmethod
+    def load(
+        df_cand: pd.DataFrame,
+        cols: dict[str, str | None],
+        extra_cols: Sequence[str],
+        options: ReconciliationOptions,
+    ) -> tuple[list[CandidateRecord], list[CandidateRecord]]:
+        active: list[CandidateRecord] = []
+        inactive: list[CandidateRecord] = []
+
+        col_id = cols["candidata_id"]
+        col_nome = cols["candidata_nome"]
+        col_email = cols["candidata_email"]
+        col_prio = cols["candidata_valor_prioridade"]
+
+        act_extra_cols = resolve_extra_columns(
+            df_cand, options.colunas_atividade_extra, exclude=set()
+        )
+
+        for _, row in df_cand.iterrows():
+            prio_val = parse_float(row[col_prio]) if col_prio else 0.0
+            if options.filtrar_candidatos_ativos:
+                has_extra_act = any(parse_float(row[c]) > 0 for c in act_extra_cols)
+                is_active = prio_val > options.valor_minimo_ativo or (
+                    options.valor_minimo_ativo == 0.0 and has_extra_act
+                )
+            else:
+                is_active = True
+
+            raw_id = str(row[col_id]).strip() if col_id else ""
+            nome_raw = str(row[col_nome]).strip() if col_nome else ""
+            email_raw = str(row[col_email]).strip() if col_email else ""
+            norm_n = normalize_name(nome_raw)
+            toks = tuple(significant_tokens(norm_n))
+
+            extras = tuple((c, row[c]) for c in extra_cols)
+            rec = CandidateRecord(
+                idx=len(active) if is_active else len(inactive),
+                identifier=clean_digits(raw_id),
+                raw_identifier=raw_id,
+                name=nome_raw,
+                norm_name=norm_n,
+                tokens=toks,
+                email=email_raw,
+                email_low=email_raw.lower(),
+                email_alpha=email_local_alpha(email_raw),
+                email_domain=email_domain(email_raw),
+                priority_value=round(prio_val, 2),
+                extra_fields=extras,
+            )
+            if is_active:
+                active.append(rec)
+            else:
+                inactive.append(rec)
+
+        return active, inactive
+
+
+def format_match_row(
+    target: TargetRecord,
+    candidate: CandidateRecord,
+    ev: MatchEvaluation,
+    extra_records_note: str,
+    expected_id_len: int,
+    has_priority_col: bool,
+) -> dict[str, Any]:
+    """Serializa um par avaliado mantendo campos-chave e extras configurados das duas bases."""
+    row: dict[str, Any] = {
+        "identificador_principal": target.identifier,
+        "nome_principal": target.name,
+    }
+    if target.email:
+        row["email_principal"] = target.email
+    for col_name, val in target.extra_fields:
+        key = col_name if col_name not in row else f"{col_name}_principal"
+        row[key] = val
+
+    row.update(
+        {
+            "SITUACAO": ev.situacao,
+            "TIPO_DIVERGENCIA_ID": classify_identifier_error(
+                target.identifier, candidate.identifier, expected_id_len
+            ),
+            "REGRA_MATCH": ev.rule,
+            "CONFIANCA": ev.confidence,
+            "EXPLICACAO_HUMANA": ev.explanation,
+            "OUTROS_REGISTROS_ASSOCIADOS": extra_records_note,
+            "identificador_candidata": candidate.identifier,
+            "nome_candidata": candidate.name,
+            "email_candidata": candidate.email,
+        }
+    )
+    if has_priority_col:
+        row["valor_prioridade_candidata"] = candidate.priority_value
+
+    for col_name, val in candidate.extra_fields:
+        key = col_name if col_name not in row else f"{col_name}_candidata"
+        row[key] = val
+
+    return row
+
+
+class ReconciliationEngine:
+    """Orquestrador genérico de reconciliação multi-sinal em duas passadas (SRP + DIP)."""
+
+    def __init__(
+        self,
+        rule_pipeline: RulePipeline | None = None,
+        inactive_matcher: InactiveRecordMatcher | None = None,
+        blocker: CandidateBlocker | None = None,
+    ) -> None:
+        self._custom_pipeline = rule_pipeline is not None
+        self._pipeline = rule_pipeline or create_default_registry().build_pipeline()
+        self._inactive_matcher = inactive_matcher or DefaultInactiveRecordMatcher()
+        self._blocker = blocker
+
+    def _select_blocker(self) -> CandidateBlocker:
+        if self._blocker is not None:
+            return self._blocker
+        return FullScanBlocker() if self._custom_pipeline else MultiKeyBlocker()
+
+    def reconcile(
+        self,
+        df_principal: pd.DataFrame,
+        df_candidata: pd.DataFrame,
+        df_referencia: pd.DataFrame | None,
+        config: dict[str, Any],
+    ) -> ReconciliationResult:
+        ctx_cfg = config.get("contexto", {})
+        col_cfg = config.get("colunas", {})
+        options = ReconciliationOptions.from_dict(config.get("opcoes", {}))
+
+        target_cols = {
+            key: detect_column(
+                df_principal,
+                col_cfg.get(key, ""),
+                COLUMN_ALIASES[key][0],
+                key,
+                "base_principal",
+                COLUMN_ALIASES[key][1],
+            )
+            for key in ("principal_id", "principal_nome", "principal_email")
+        }
+        cand_cols = {
+            key: detect_column(
+                df_candidata,
+                col_cfg.get(key, ""),
+                COLUMN_ALIASES[key][0],
+                key,
+                "base_candidata",
+                COLUMN_ALIASES[key][1],
+            )
+            for key in (
+                "candidata_id",
+                "candidata_nome",
+                "candidata_email",
+                "candidata_valor_prioridade",
+            )
+        }
+
+        has_reference = df_referencia is not None and not df_referencia.empty
+        ref_id_col = None
+        ref_nome_col = None
+        if has_reference:
+            ref_id_col = detect_column(
+                df_referencia,
+                col_cfg.get("referencia_id", ""),
+                COLUMN_ALIASES["referencia_id"][0],
+                "referencia_id",
+                "base_referencia_oficial",
+                True,
+            )
+            ref_nome_col = detect_column(
+                df_referencia,
+                col_cfg.get("referencia_nome", ""),
+                COLUMN_ALIASES["referencia_nome"][0],
+                "referencia_nome",
+                "base_referencia_oficial",
+                True,
+            )
+
+        reference_index = ReferenceIndexBuilder.build(df_referencia, ref_id_col, ref_nome_col)
+        match_ctx = MatchContext(reference_index=reference_index, options=options)
+
+        principal_used = {v for v in target_cols.values() if v}
+        cand_used = {v for v in cand_cols.values() if v}
+        principal_extras = resolve_extra_columns(
+            df_principal, col_cfg.get("principal_extras", []), principal_used
+        )
+        cand_extras = resolve_extra_columns(
+            df_candidata, col_cfg.get("candidata_extras", []), cand_used
+        )
+
+        active_records, inactive_records = CandidateRecordsLoader.load(
+            df_candidata, cand_cols, cand_extras, options
+        )
+        blocker = self._select_blocker()
+        blocker.build(active_records)
+
+        orphan_active_count = sum(
+            1
+            for rec in active_records
+            if not (reference_index.enabled and rec.identifier in reference_index.by_identifier)
+        )
+
+        confirmed_rows: list[dict[str, Any]] = []
+        review_rows: list[dict[str, Any]] = []
+        unmatched_rows: list[dict[str, Any]] = []
+        audit_rows: list[dict[str, Any]] = []
+
+        claimed_active_indices: set[int] = set()
+        pending: list[tuple[TargetRecord, list[tuple[MatchEvaluation, CandidateRecord]]]] = []
+        empty_targets_skipped = 0
+        has_priority_col = cand_cols["candidata_valor_prioridade"] is not None
+
+        # Passada 1: avalia todos os registros da base principal via Blocker + RulePipeline
+        for row_idx, prow in df_principal.iterrows():
+            raw_id = str(prow[target_cols["principal_id"]]).strip() if target_cols["principal_id"] else ""
+            t_id = clean_digits(raw_id)
+            t_nome = str(prow[target_cols["principal_nome"]]).strip() if target_cols["principal_nome"] else ""
+            t_email = str(prow[target_cols["principal_email"]]).strip() if target_cols["principal_email"] else ""
+
+            if not t_id and not t_nome and not t_email:
+                empty_targets_skipped += 1
+                continue
+
+            t_norm = normalize_name(t_nome)
+            target = TargetRecord(
+                row_idx=int(row_idx),
+                identifier=t_id,
+                raw_identifier=raw_id,
+                name=t_nome,
+                norm_name=t_norm,
+                tokens=tuple(significant_tokens(t_norm)),
+                email=t_email,
+                email_low=t_email.lower(),
+                email_alpha=email_local_alpha(t_email),
+                email_domain=email_domain(t_email),
+                extra_fields=tuple((c, prow[c]) for c in principal_extras),
+            )
+
+            candidates: list[tuple[MatchEvaluation, CandidateRecord]] = []
+            for cand in blocker.get_candidates(target):
+                ev = self._pipeline.evaluate(target, cand, match_ctx)
+                if ev is not None:
+                    candidates.append((ev, cand))
+
+            candidates.sort(
+                key=lambda item: (
+                    item[0].tier == "ALTA",
+                    item[0].confidence,
+                    item[1].priority_value,
+                ),
+                reverse=True,
+            )
+
+            for ev, cand in candidates:
+                audit_rows.append(
+                    format_match_row(
+                        target,
+                        cand,
+                        ev,
+                        extra_records_note="",
+                        expected_id_len=options.tamanho_id_esperado,
+                        has_priority_col=has_priority_col,
+                    )
+                )
+
+            high_cands = [c for c in candidates if c[0].tier == "ALTA"]
+            if high_cands:
+                best_ev, best_cand = high_cands[0]
+                claimed_active_indices.add(best_cand.idx)
+                inactive_match = (
+                    self._inactive_matcher.find_match(target, inactive_records)
+                    if (options.buscar_em_inativos_quando_sem_match and inactive_records)
+                    else None
+                )
+                extra_count = len(candidates) - 1 + (
+                    1
+                    if inactive_match and inactive_match.record.idx != best_cand.idx
+                    else 0
+                )
+                extra_note = (
+                    f"Sim ({extra_count} outro(s) registro(s) associado(s); veja Auditoria)"
+                    if extra_count > 0
+                    else "Não"
+                )
+                confirmed_rows.append(
+                    format_match_row(
+                        target,
+                        best_cand,
+                        best_ev,
+                        extra_records_note=extra_note,
+                        expected_id_len=options.tamanho_id_esperado,
+                        has_priority_col=has_priority_col,
+                    )
+                )
+            else:
+                pending.append((target, candidates))
+
+        # Passada 2: filtra candidatos já reivindicados na Passada 1 e trata sem correspondência
+        check_inactive = bool(options.buscar_em_inativos_quando_sem_match and inactive_records)
+        for target, candidates in pending:
+            remaining = [
+                (ev, cand) for ev, cand in candidates if cand.idx not in claimed_active_indices
+            ]
+            if remaining:
+                for ev, cand in remaining[:3]:
+                    row_dict = format_match_row(
+                        target,
+                        cand,
+                        ev,
+                        extra_records_note=f"{len(remaining)} candidato(s)",
+                        expected_id_len=options.tamanho_id_esperado,
+                        has_priority_col=has_priority_col,
+                    )
+                    row_dict["DECISAO_EQUIPE (APROVAR / REJEITAR)"] = ""
+                    review_rows.append(row_dict)
+                continue
+
+            inactive_match = (
+                self._inactive_matcher.find_match(target, inactive_records)
+                if check_inactive
+                else None
+            )
+            unmatched_row: dict[str, Any] = {
+                "identificador_principal": target.identifier,
+                "nome_principal": target.name,
+            }
+            if target.email:
+                unmatched_row["email_principal"] = target.email
+            for col_name, val in target.extra_fields:
+                key = col_name if col_name not in unmatched_row else f"{col_name}_principal"
+                unmatched_row[key] = val
+
+            if check_inactive:
+                unmatched_row.update(
+                    {
+                        "REGISTRO_INATIVO_LOCALIZADO": "SIM" if inactive_match else "NÃO",
+                        "COMO_ENCONTRADO_INATIVO": inactive_match.via if inactive_match else "",
+                        "ID_INATIVO": inactive_match.record.identifier if inactive_match else "",
+                        "NOME_INATIVO": inactive_match.record.name if inactive_match else "",
+                        "EMAIL_INATIVO": inactive_match.record.email if inactive_match else "",
+                    }
+                )
+            unmatched_rows.append(unmatched_row)
+
+        confirmed_df = pd.DataFrame(confirmed_rows)
+        if not confirmed_df.empty:
+            confirmed_df["_sort_sit"] = (
+                confirmed_df["SITUACAO"] != "IDENTIFICADOR_DIVERGENTE_RECUPERADO"
+            ).astype(int)
+            sort_cols = ["_sort_sit"]
+            sort_asc = [True]
+            if "valor_prioridade_candidata" in confirmed_df.columns:
+                sort_cols.append("valor_prioridade_candidata")
+                sort_asc.append(False)
+            sort_cols.append("nome_principal")
+            sort_asc.append(True)
+            confirmed_df = confirmed_df.sort_values(by=sort_cols, ascending=sort_asc).drop(
+                columns=["_sort_sit"]
+            )
+
+        review_df = pd.DataFrame(review_rows)
+        if not review_df.empty:
+            sort_cols = ["CONFIANCA"]
+            sort_asc = [False]
+            if "valor_prioridade_candidata" in review_df.columns:
+                sort_cols.append("valor_prioridade_candidata")
+                sort_asc.append(False)
+            sort_cols.append("nome_principal")
+            sort_asc.append(True)
+            review_df = review_df.sort_values(by=sort_cols, ascending=sort_asc)
+
+        unmatched_df = pd.DataFrame(unmatched_rows)
+        if not unmatched_df.empty:
+            sort_cols = []
+            sort_asc = []
+            if "REGISTRO_INATIVO_LOCALIZADO" in unmatched_df.columns:
+                sort_cols.append("REGISTRO_INATIVO_LOCALIZADO")
+                sort_asc.append(False)
+            sort_cols.append("nome_principal")
+            sort_asc.append(True)
+            unmatched_df = unmatched_df.sort_values(by=sort_cols, ascending=sort_asc)
+
+        audit_df = pd.DataFrame(audit_rows)
+
+        analyzed_total = len(df_principal) - empty_targets_skipped
+        stats: dict[str, Any] = {
+            "nome_base_principal": ctx_cfg.get("nome_base_principal", "Base Principal"),
+            "nome_base_candidata": ctx_cfg.get("nome_base_candidata", "Base Candidata"),
+            "total_base_principal": analyzed_total,
+            "linhas_vazias_ignoradas": empty_targets_skipped,
+            "total_base_candidata": len(df_candidata),
+            "candidatos_ativos": len(active_records),
+            "candidatos_inativos": len(inactive_records),
+            "candidatos_orfaos_ativos": orphan_active_count,
+            "protecao_anti_colisao": (
+                "Ativada"
+                if reference_index.enabled
+                else "Desativada (base_referencia_oficial não informada)"
+            ),
+            "confirmados_total": len(confirmed_df),
+            "confirmados_id_recuperado": int(
+                (confirmed_df["SITUACAO"] == "IDENTIFICADOR_DIVERGENTE_RECUPERADO").sum()
+            )
+            if not confirmed_df.empty
+            else 0,
+            "confirmados_id_correto": int(
+                (confirmed_df["SITUACAO"] == "IDENTIFICADOR_JA_CORRETO").sum()
+            )
+            if not confirmed_df.empty
+            else 0,
+            "revisao_manual_registros": (
+                int(review_df[["identificador_principal", "nome_principal"]].drop_duplicates().shape[0])
+                if not review_df.empty
+                else 0
+            ),
+            "revisao_manual_linhas": len(review_df),
+            "sem_correspondencia_total": len(unmatched_df),
+            "sem_correspondencia_em_inativos": int(
+                (unmatched_df["REGISTRO_INATIVO_LOCALIZADO"] == "SIM").sum()
+            )
+            if (not unmatched_df.empty and "REGISTRO_INATIVO_LOCALIZADO" in unmatched_df.columns)
+            else 0,
+        }
+
+        return ReconciliationResult(
+            confirmed=confirmed_df,
+            review=review_df,
+            unmatched=unmatched_df,
+            audit=audit_df,
+            stats=stats,
+            report_title=ctx_cfg.get("titulo_relatorio", "Relatório de Reconciliação Multi-Sinal"),
+        )

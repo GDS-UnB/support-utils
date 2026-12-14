@@ -1,0 +1,42 @@
+{
+  "_ajuda": "Cenário 2: Lista de presença / letramento com matrículas ou nomes errados cruzada diretamente contra a lista oficial de matriculados (sem nota e sem e-mail).",
+  "contexto": {
+    "titulo_relatorio": "Reconciliação — Letramento Parte 1 x Lista Oficial de Matriculados",
+    "nome_base_principal": "Letramento",
+    "nome_base_candidata": "Lista Oficial"
+  },
+  "arquivos": {
+    "base_principal": "dados/2026-2/letramento/letramentoParte1.csv",
+    "base_candidata": "dados/2026-2/lista_transformada/listapresenca_unificado.csv",
+    "base_referencia_oficial": "",
+    "pasta_saida": "dados/2026-2/letramento/reconciliacao_output",
+    "nome_relatorio": "Reconciliacao_Letramento_Oficial.xlsx"
+  },
+  "colunas": {
+    "principal_id": "MATRÍCULA",
+    "principal_nome": "NOME",
+    "principal_email": "",
+    "principal_extras": [
+      "*"
+    ],
+    "candidata_id": "MATRÍCULA",
+    "candidata_nome": "NOME",
+    "candidata_email": "",
+    "candidata_valor_prioridade": "",
+    "candidata_extras": [],
+    "referencia_id": "",
+    "referencia_nome": ""
+  },
+  "opcoes": {
+    "filtrar_candidatos_ativos": false,
+    "tamanho_id_esperado": 9,
+    "distancia_maxima_id": 2,
+    "limiar_fuzzy_revisao_manual": 85,
+    "dominios_institucionais": [
+      "unb.br"
+    ],
+    "bloquear_id_divergente_sem_referencia": false,
+    "buscar_em_inativos_quando_sem_match": false,
+    "abrir_relatorio_ao_finalizar": false
+  }
+}

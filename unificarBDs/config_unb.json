@@ -1,6 +1,6 @@
 {
-    "input_dir": "D:\\Desktop\\UnB\\GDS\\2026.1\\Presença 2026.1\\v2",
-    "output_dir": "eventos_2026_1_test1",
+    "input_dir": "D:\\Desktop\\UnB\\GDS\\Scripts\\suporte\\support-utils\\dados\\2026-2\\eventos\\presenca-26-2-raw",
+    "output_dir": "eventos_2026_2",
     "output_format": "xlsx",
     "include_origin": true,
     "column_mapping": {
