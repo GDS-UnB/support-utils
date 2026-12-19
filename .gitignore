@@ -219,3 +219,6 @@ __marimo__/
 
 # misc
 dados/
+agent_artifacts/
+pytest-results.xml
+.deps_hash
