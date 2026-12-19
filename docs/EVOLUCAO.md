@@ -14,16 +14,19 @@ from pathlib import Path
 from collections.abc import Iterator
 from conversor import ConversionOptions, ExtractedTable
 
+
 class PyMuPdfExtractor:
     name = "pymupdf"
 
     def get_page_count(self, pdf_path: Path) -> int:
         import fitz
+
         with fitz.open(pdf_path) as doc:
             return len(doc)
 
     def extract_tables(self, pdf_path: Path, options: ConversionOptions) -> Iterator[ExtractedTable]:
         import fitz
+
         with fitz.open(pdf_path) as doc:
             for idx, page in enumerate(doc, start=1):
                 for table in page.find_tables().tables:
@@ -35,6 +38,7 @@ class PyMuPdfExtractor:
 
 ```python
 from conversor import PdfConversionEngine, create_default_extractor_registry
+
 registry = create_default_extractor_registry().register(PyMuPdfExtractor())
 engine = PdfConversionEngine(registry=registry)
 ```
@@ -48,9 +52,11 @@ Implemente `reconciliador.StringSimilarityBackend` (`ratio`, `token_sort_ratio`,
 ```python
 from unificador import create_default_validator_registry
 
+
 class CustomValidator:
     def validate(self, series):
         return series.str.startswith("UnB-")
+
 
 registry = create_default_validator_registry().register_preset(
     "codigo_unb",

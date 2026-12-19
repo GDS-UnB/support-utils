@@ -43,7 +43,7 @@ def test_text_normalizers_and_strip_trailing_dot_zero() -> None:
     assert strip_trailing_dot_zero("241026048.0") == "241026048"
     assert strip_trailing_dot_zero("v1.2.0") == "v1.2"
     assert strip_trailing_dot_zero(None) == ""
-    assert clean_digits("035.924.061-59") == "03592406159"
+    assert clean_digits("900.000.000-01") == "90000000001"
     assert parse_float("1.234,56") == pytest.approx(1234.56)
     assert parse_float("8,9") == pytest.approx(8.9)
     assert parse_float("") == 0.0
