@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
 import openpyxl
+import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-import pandas as pd
 
 from .models import ReconciliationResult
 
@@ -18,8 +18,7 @@ from .models import ReconciliationResult
 class ReportExporter(Protocol):
     """Contrato Strategy/ISP para exportação de resultados de reconciliação."""
 
-    def export(self, result: ReconciliationResult, output_path: Path) -> Path:
-        ...
+    def export(self, result: ReconciliationResult, output_path: Path) -> Path: ...
 
 
 class ExcelReportExporter:
@@ -110,7 +109,10 @@ class ExcelReportExporter:
         ws_resumo.append([])
 
         rows_summary = [
-            (f"Total de registros analisados ({stats['nome_base_principal']})", stats["total_base_principal"]),
+            (
+                f"Total de registros analisados ({stats['nome_base_principal']})",
+                stats["total_base_principal"],
+            ),
             ("Linhas completamente vazias ignoradas", stats["linhas_vazias_ignoradas"]),
             (f"Total de registros na {stats['nome_base_candidata']}", stats["total_base_candidata"]),
             ("Candidatos ativos avaliados", stats["candidatos_ativos"]),
@@ -190,6 +192,9 @@ class ExcelReportExporter:
 class JsonSummaryExporter:
     """Exportador estruturado em JSON para integrações automatizadas."""
 
+    def __init__(self, include_audit: bool = True) -> None:
+        self._include_audit = include_audit
+
     def export(self, result: ReconciliationResult, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -200,6 +205,8 @@ class JsonSummaryExporter:
             "review": result.review.to_dict(orient="records"),
             "unmatched": result.unmatched.to_dict(orient="records"),
         }
+        if self._include_audit:
+            payload["audit"] = result.audit.to_dict(orient="records")
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
         return output_path

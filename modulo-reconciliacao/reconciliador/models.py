@@ -79,10 +79,7 @@ class ReferenceIndex:
     def belongs_to_other_reference(self, target_id: str, candidate_id: str) -> bool:
         """Indica se o identificador do candidato pertence a outro registro oficial."""
         return bool(
-            self.enabled
-            and candidate_id
-            and candidate_id in self.by_identifier
-            and candidate_id != target_id
+            self.enabled and candidate_id and candidate_id in self.by_identifier and candidate_id != target_id
         )
 
     def other_owner_name(self, candidate_id: str) -> str:
@@ -133,9 +130,7 @@ class ReconciliationOptions:
             bloquear_id_divergente_sem_referencia=bool(
                 raw.get("bloquear_id_divergente_sem_referencia", False)
             ),
-            buscar_em_inativos_quando_sem_match=bool(
-                raw.get("buscar_em_inativos_quando_sem_match", True)
-            ),
+            buscar_em_inativos_quando_sem_match=bool(raw.get("buscar_em_inativos_quando_sem_match", True)),
             abrir_relatorio_ao_finalizar=bool(raw.get("abrir_relatorio_ao_finalizar", False)),
         )
 

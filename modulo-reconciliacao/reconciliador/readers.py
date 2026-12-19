@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-import csv
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any
 
 import pandas as pd
+
+from support_core.config import resolve_path
+from support_core.io import (
+    CsvTabularReader,
+    ExcelTabularReader,
+    TabularReader,
+    TabularReaderFactory,
+)
 
 from .normalizers import normalize_col_label
 
@@ -16,7 +24,17 @@ logger = logging.getLogger(__name__)
 
 COLUMN_ALIASES: dict[str, tuple[list[str], bool]] = {
     "principal_id": (
-        ["matricula", "matrícula", "matricula_limpa", "identificador", "identificador_externo", "id", "ra", "cpf", "codigo"],
+        [
+            "matricula",
+            "matrícula",
+            "matricula_limpa",
+            "identificador",
+            "identificador_externo",
+            "id",
+            "ra",
+            "cpf",
+            "codigo",
+        ],
         False,
     ),
     "principal_nome": (
@@ -25,7 +43,17 @@ COLUMN_ALIASES: dict[str, tuple[list[str], bool]] = {
     ),
     "principal_email": (["email", "e-mail", "endereco de e-mail", "endereço de e-mail"], False),
     "candidata_id": (
-        ["matricula_limpa", "matricula", "matrícula", "identificador_externo", "identificador", "id", "ra", "cpf", "codigo"],
+        [
+            "matricula_limpa",
+            "matricula",
+            "matrícula",
+            "identificador_externo",
+            "identificador",
+            "id",
+            "ra",
+            "cpf",
+            "codigo",
+        ],
         False,
     ),
     "candidata_nome": (
@@ -88,94 +116,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
-class TabularReader(Protocol):
-    """Contrato Strategy para leitura de bases tabulares mantendo campos como texto."""
-
-    def read(self, file_path: Path) -> pd.DataFrame:
-        ...
-
-
-class CsvTabularReader:
-    """Leitor de arquivos CSV com detecção automática de encoding e delimitador."""
-
-    def read(self, file_path: Path) -> pd.DataFrame:
-        last_err: Exception | None = None
-        for enc in ("utf-8-sig", "latin-1"):
-            try:
-                with open(file_path, "r", encoding=enc, errors="strict") as f:
-                    sample = f.read(4096)
-                sep = ","
-                try:
-                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-                    sep = dialect.delimiter
-                except csv.Error:
-                    first_line = sample.splitlines()[0] if sample else ""
-                    if first_line.count(";") > first_line.count(","):
-                        sep = ";"
-                return pd.read_csv(file_path, encoding=enc, sep=sep, dtype=str).fillna("")
-            except UnicodeDecodeError as err:
-                last_err = err
-        raise ValueError(f"Não foi possível decodificar o CSV {file_path.name}: {last_err}")
-
-
-class ExcelTabularReader:
-    """Leitor de planilhas Excel (.xlsx) preservando todas as células como texto."""
-
-    def read(self, file_path: Path) -> pd.DataFrame:
-        return pd.read_excel(file_path, engine="openpyxl", dtype=str).fillna("")
-
-
-class TabularReaderFactory:
-    """Fábrica extensível de leitores tabulares indexada por extensão (OCP)."""
-
-    def __init__(self) -> None:
-        self._readers: dict[str, TabularReader] = {}
-
-    def register(self, extension: str, reader: TabularReader) -> None:
-        ext = extension.strip().lower()
-        if not ext.startswith("."):
-            ext = f".{ext}"
-        self._readers[ext] = reader
-
-    def get_reader(self, file_path: Path) -> TabularReader:
-        suffix = file_path.suffix.lower()
-        reader = self._readers.get(suffix)
-        if reader is None:
-            supported = ", ".join(sorted(self._readers.keys()))
-            raise ValueError(
-                f"Formato não suportado para '{file_path.name}'. Formatos aceitos: {supported}."
-            )
-        return reader
-
-    def read(self, file_path: Path) -> pd.DataFrame:
-        if not file_path.exists():
-            raise FileNotFoundError(f"Arquivo não encontrado: {file_path}")
-        return self.get_reader(file_path).read(file_path)
-
-    @classmethod
-    def create_default(cls) -> TabularReaderFactory:
-        factory = cls()
-        factory.register(".csv", CsvTabularReader())
-        factory.register(".xlsx", ExcelTabularReader())
-        return factory
-
-
-def resolve_path(path_str: str, base_dirs: Sequence[Path]) -> Path:
-    """Resolve um caminho relativo contra os diretórios base candidatos."""
-    p = Path(path_str.strip())
-    if p.is_absolute():
-        return p
-    for base in base_dirs:
-        candidate = (base / p).resolve()
-        if candidate.exists():
-            return candidate
-    for base in base_dirs:
-        for anc in p.parents:
-            if anc != Path(".") and (base / anc).exists():
-                return (base / p).resolve()
-    return (base_dirs[0] / p).resolve()
-
-
 def detect_column(
     df: pd.DataFrame,
     configured_name: str,
@@ -209,9 +149,7 @@ def detect_column(
     return None
 
 
-def resolve_extra_columns(
-    df: pd.DataFrame, requested: Sequence[str], exclude: set[str]
-) -> list[str]:
+def resolve_extra_columns(df: pd.DataFrame, requested: Sequence[str], exclude: set[str]) -> list[str]:
     """Resolve colunas extras solicitadas (suporta '*' para incluir todas as restantes)."""
     if not requested:
         return []
@@ -287,7 +225,9 @@ def _migrate_legacy_config(user_cfg: dict[str, Any]) -> dict[str, Any]:
         if "colunas_atividade_extra" not in opt_in:
             opt_in["colunas_atividade_extra"] = ["qtd_quizzes_realizados", "total_reportes"]
         if not ctx_in.get("titulo_relatorio"):
-            ctx_in["titulo_relatorio"] = "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App"
+            ctx_in["titulo_relatorio"] = (
+                "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App"
+            )
             ctx_in.setdefault("nome_base_principal", "SR")
             ctx_in.setdefault("nome_base_candidata", "App")
 
@@ -306,6 +246,20 @@ def _migrate_legacy_config(user_cfg: dict[str, Any]) -> dict[str, Any]:
 
 def load_config(config_path: Path) -> dict[str, Any]:
     """Carrega o JSON de configuração aplicando valores padrão e retrocompatibilidade."""
-    with open(config_path, "r", encoding="utf-8") as f:
+    with open(config_path, encoding="utf-8") as f:
         user_cfg = json.load(f)
     return _migrate_legacy_config(user_cfg)
+
+
+__all__ = [
+    "COLUMN_ALIASES",
+    "DEFAULT_CONFIG",
+    "CsvTabularReader",
+    "ExcelTabularReader",
+    "TabularReader",
+    "TabularReaderFactory",
+    "detect_column",
+    "load_config",
+    "resolve_extra_columns",
+    "resolve_path",
+]
