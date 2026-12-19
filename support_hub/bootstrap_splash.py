@@ -127,8 +127,8 @@ def _run_bootstrap_gui(repo_root: Path) -> int:
         try:
             while True:
                 kind, payload = events.get_nowait()
-                if kind == "progress":
-                    step, total, msg = payload  # type: ignore[misc]
+                if kind == "progress" and isinstance(payload, tuple):
+                    step, total, msg = int(payload[0]), int(payload[1]), str(payload[2])
                     progress.configure(maximum=total, value=step)
                     status_var.set(f"Etapa {step}/{total} — {msg}")
                 elif kind == "done":

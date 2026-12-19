@@ -1,0 +1,37 @@
+"""Tabela minimalista de previa de DataFrame baseada em ttk.Treeview."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk
+from typing import Any
+
+import customtkinter as ctk
+import pandas as pd
+
+
+class PreviewTable(ctk.CTkFrame):
+    """Exibe rapidamente as primeiras linhas de uma tabela sem poluir a interface."""
+
+    def __init__(self, master: Any, height: int = 6) -> None:
+        super().__init__(master, fg_color="transparent")
+        self._tree = ttk.Treeview(self, show="headings", height=height)
+        x_scroll = ttk.Scrollbar(self, orient="horizontal", command=self._tree.xview)
+        y_scroll = ttk.Scrollbar(self, orient="vertical", command=self._tree.yview)
+        self._tree.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
+
+        self._tree.grid(row=0, column=0, sticky="nsew")
+        y_scroll.grid(row=0, column=1, sticky="ns")
+        x_scroll.grid(row=1, column=0, sticky="ew")
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+    def load_dataframe(self, df: pd.DataFrame, max_rows: int = 20) -> None:
+        self._tree.delete(*self._tree.get_children())
+        cols = [str(c) for c in df.columns]
+        self._tree["columns"] = cols
+        for col in cols:
+            self._tree.heading(col, text=col)
+            self._tree.column(col, width=min(max(len(col) * 10 + 24, 110), 260), anchor=tk.W)
+        for row in df.head(max_rows).itertuples(index=False, name=None):
+            self._tree.insert("", "end", values=[str(v) for v in row])
