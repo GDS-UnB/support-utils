@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  quality-and-security:
+    name: Lint, Tipagem, Anti-PII e Seguranca
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias de desenvolvimento
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Ruff (lint)
+        run: ruff check .
+
+      - name: Ruff (formatacao)
+        run: ruff format --check .
+
+      - name: Mypy (tipagem estatica)
+        run: mypy support_core support_hub workflows conversor-pdfToCsv/conversor unificarBDs/unificador modulo-reconciliacao/reconciliador
+
+      - name: Verificacao Anti-PII (LGPD)
+        run: python scripts/check_pii.py
+
+      - name: Auditoria de vulnerabilidades (pip-audit)
+        run: pip-audit -r requirements.txt
+
+  tests:
+    name: Testes (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Instalar dependencias
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Executar pytest com cobertura
+        run: |
+          pytest --cov=support_core --cov=support_hub --cov=workflows --cov=conversor --cov=unificador --cov=reconciliador --cov-report=xml:coverage.xml --cov-report=term-missing
+
+      - name: Publicar resumo de cobertura no Job Summary
+        if: always()
+        shell: bash
+        run: |
+          echo "### Cobertura de Testes (${{ matrix.os }} / Python ${{ matrix.python-version }})" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f coverage.xml ]; then
+            python -c "import xml.etree.ElementTree as ET; r=ET.parse('coverage.xml').getroot(); print(f'- Line rate: **{float(r.attrib[\"line-rate\"])*100:.1f}%**')" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Relatorio coverage.xml nao gerado." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage.xml para SonarCloud
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  sonarcloud:
+    name: SonarCloud Code Analysis
+    needs: [quality-and-security, tests]
+    if: ${{ vars.ENABLE_SONARCLOUD == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Baixar artefato de cobertura
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-xml
+
+      - name: Executar analise SonarCloud
+        uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
