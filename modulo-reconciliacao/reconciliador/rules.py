@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import math
-from typing import Protocol, Sequence
-
-from rapidfuzz import fuzz
+from collections.abc import Sequence
+from typing import Protocol
 
 from .models import (
     CandidateRecord,
@@ -16,7 +15,10 @@ from .models import (
 )
 from .normalizers import (
     GENERIC_SURNAMES,
+    StringSimilarityBackend,
     email_contains_identifier,
+    extract_long_digit_sequences,
+    get_default_similarity_backend,
     identifier_distance,
     is_institutional_domain,
     names_compatible_no_conflict,
@@ -33,8 +35,7 @@ class MatchRule(Protocol):
 
     def evaluate(
         self, target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
-    ) -> MatchEvaluation | None:
-        ...
+    ) -> MatchEvaluation | None: ...
 
 
 def _split_full_and_short(
@@ -50,15 +51,15 @@ def _combined_email_alpha(target: TargetRecord, candidate: CandidateRecord) -> s
     return f"{target.email_alpha}|{candidate.email_alpha}"
 
 
-def _unverified_divergent_id(
-    target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
-) -> bool:
+def _unverified_divergent_id(target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext) -> bool:
     """Proteção opcional quando não há base de referência oficial configurada."""
     if ctx.reference_index.enabled or not ctx.options.bloquear_id_divergente_sem_referencia:
         return False
     expected = ctx.options.tamanho_id_esperado
     dist = identifier_distance(target.identifier, candidate.identifier, expected)
-    return bool(len(candidate.identifier) == expected and (dist is None or dist > ctx.options.distancia_maxima_id))
+    return bool(
+        len(candidate.identifier) == expected and (dist is None or dist > ctx.options.distancia_maxima_id)
+    )
 
 
 class ExactEmailRule:
@@ -205,9 +206,7 @@ class NearIdentifierRule:
     def evaluate(
         self, target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
     ) -> MatchEvaluation | None:
-        dist = identifier_distance(
-            target.identifier, candidate.identifier, ctx.options.tamanho_id_esperado
-        )
+        dist = identifier_distance(target.identifier, candidate.identifier, ctx.options.tamanho_id_esperado)
         if dist is None or not (1 <= dist <= ctx.options.distancia_maxima_id):
             return None
         if not target.tokens or not candidate.tokens:
@@ -267,9 +266,7 @@ class PartialNameEmailCorroboratedRule:
         surnames_in_name = {
             s for s in full_rec.surnames if any(token_matches(s, m, 85) for m in short_rec.surnames)
         }
-        surnames_in_email = {
-            s for s in full_rec.surnames if len(s) >= 4 and s.lower() in email_alpha
-        }
+        surnames_in_email = {s for s in full_rec.surnames if len(s) >= 4 and s.lower() in email_alpha}
         covered_surnames = surnames_in_name | surnames_in_email
         new_surnames_from_email = surnames_in_email - surnames_in_name
         has_distinctive_new = any(s not in GENERIC_SURNAMES for s in new_surnames_from_email)
@@ -337,9 +334,7 @@ class StrongPartialNameRule:
         if _unverified_divergent_id(target, candidate, ctx):
             return None
         full_rec, short_rec = _split_full_and_short(target, candidate)
-        if len(short_rec.tokens) < 3 or not token_matches(
-            full_rec.first_token, short_rec.first_token, 85
-        ):
+        if len(short_rec.tokens) < 3 or not token_matches(full_rec.first_token, short_rec.first_token, 85):
             return None
         is_compat, matched_full = names_compatible_no_conflict(full_rec.tokens, short_rec.tokens)
         if not is_compat or len(set(matched_full)) < 3:
@@ -366,12 +361,7 @@ class SingleDigitFirstNameRule:
     def evaluate(
         self, target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
     ) -> MatchEvaluation | None:
-        if (
-            identifier_distance(
-                target.identifier, candidate.identifier, ctx.options.tamanho_id_esperado
-            )
-            != 1
-        ):
+        if identifier_distance(target.identifier, candidate.identifier, ctx.options.tamanho_id_esperado) != 1:
             return None
         if not target.tokens or not candidate.tokens:
             return None
@@ -400,6 +390,9 @@ class ControlledFuzzyNameRule:
     priority = 80
     allow_reference_collision = False
 
+    def __init__(self, backend: StringSimilarityBackend | None = None) -> None:
+        self._backend = backend
+
     def evaluate(
         self, target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
     ) -> MatchEvaluation | None:
@@ -407,14 +400,15 @@ class ControlledFuzzyNameRule:
             return None
         if len(candidate.tokens) < 2 or len(target.tokens) < 2:
             return None
-        tso = float(fuzz.token_sort_ratio(target.norm_name, candidate.norm_name))
+        sim = self._backend or get_default_similarity_backend()
+        tso = sim.token_sort_ratio(target.norm_name, candidate.norm_name)
         if tso < ctx.options.limiar_fuzzy_revisao_manual:
             return None
-        if fuzz.ratio(target.first_token, candidate.first_token) < 78:
+        if sim.ratio(target.first_token, candidate.first_token) < 78:
             return None
         full_rec, short_rec = _split_full_and_short(target, candidate)
         matched_surnames = sum(
-            1 for m in short_rec.surnames if any(fuzz.ratio(m, s) >= 82 for s in full_rec.surnames)
+            1 for m in short_rec.surnames if any(sim.ratio(m, s) >= 82 for s in full_rec.surnames)
         )
         needed = max(1, math.ceil(len(short_rec.surnames) / 2))
         if matched_surnames < needed:
@@ -541,31 +535,60 @@ class InactiveRecordMatcher(Protocol):
 
     def find_match(
         self, target: TargetRecord, inactive_records: Sequence[CandidateRecord]
-    ) -> InactiveRecordMatch | None:
-        ...
+    ) -> InactiveRecordMatch | None: ...
 
 
 class DefaultInactiveRecordMatcher:
-    """Busca em cascata nos inativos: ID exato -> e-mail exato -> ID no e-mail -> nome exato."""
+    """Busca indexada em O(1) nos inativos: ID exato -> e-mail exato -> ID no e-mail -> nome exato."""
+
+    def __init__(self) -> None:
+        self._cached_list_id: int | None = None
+        self._cached_len: int = -1
+        self._by_id: dict[str, CandidateRecord] = {}
+        self._by_email: dict[str, CandidateRecord] = {}
+        self._by_email_digits: dict[str, CandidateRecord] = {}
+        self._by_tokens: dict[tuple[str, ...], CandidateRecord] = {}
+
+    def _ensure_index(self, inactive_records: Sequence[CandidateRecord]) -> None:
+        cur_id = id(inactive_records)
+        cur_len = len(inactive_records)
+        if self._cached_list_id == cur_id and self._cached_len == cur_len:
+            return
+        self._by_id = {}
+        self._by_email = {}
+        self._by_email_digits = {}
+        self._by_tokens = {}
+        for cand in inactive_records:
+            if cand.identifier and cand.identifier not in self._by_id:
+                self._by_id[cand.identifier] = cand
+            if cand.email_low and cand.email_low not in self._by_email:
+                self._by_email[cand.email_low] = cand
+            if cand.email_low:
+                for seq in extract_long_digit_sequences(cand.email_low):
+                    self._by_email_digits.setdefault(seq, cand)
+            if len(cand.tokens) >= 2 and cand.tokens not in self._by_tokens:
+                self._by_tokens[cand.tokens] = cand
+        self._cached_list_id = cur_id
+        self._cached_len = cur_len
 
     def find_match(
         self, target: TargetRecord, inactive_records: Sequence[CandidateRecord]
     ) -> InactiveRecordMatch | None:
-        if target.identifier:
-            for cand in inactive_records:
-                if cand.identifier and cand.identifier == target.identifier:
-                    return InactiveRecordMatch(record=cand, via="IDENTIFICADOR_EXATO")
-        if target.email_low:
-            for cand in inactive_records:
-                if cand.email_low and cand.email_low == target.email_low:
-                    return InactiveRecordMatch(record=cand, via="EMAIL_EXATO")
-        for cand in inactive_records:
-            if email_contains_identifier(cand.email_low, target.identifier) or email_contains_identifier(
-                target.email_low, cand.identifier
-            ):
+        if not inactive_records:
+            return None
+        self._ensure_index(inactive_records)
+        if target.identifier and target.identifier in self._by_id:
+            return InactiveRecordMatch(record=self._by_id[target.identifier], via="IDENTIFICADOR_EXATO")
+        if target.email_low and target.email_low in self._by_email:
+            return InactiveRecordMatch(record=self._by_email[target.email_low], via="EMAIL_EXATO")
+        if target.identifier and target.identifier in self._by_email_digits:
+            cand = self._by_email_digits[target.identifier]
+            if email_contains_identifier(cand.email_low, target.identifier):
                 return InactiveRecordMatch(record=cand, via="IDENTIFICADOR_NO_EMAIL")
-        if len(target.tokens) >= 2:
-            for cand in inactive_records:
-                if cand.tokens == target.tokens:
-                    return InactiveRecordMatch(record=cand, via="NOME_COMPLETO_EXATO")
+        if target.email_low:
+            for seq in extract_long_digit_sequences(target.email_low):
+                if seq in self._by_id and email_contains_identifier(target.email_low, seq):
+                    return InactiveRecordMatch(record=self._by_id[seq], via="IDENTIFICADOR_NO_EMAIL")
+        if len(target.tokens) >= 2 and target.tokens in self._by_tokens:
+            return InactiveRecordMatch(record=self._by_tokens[target.tokens], via="NOME_COMPLETO_EXATO")
         return None

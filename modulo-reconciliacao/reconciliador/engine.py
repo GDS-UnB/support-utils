@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from collections import Counter, defaultdict
-from typing import Any, Protocol, Sequence
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol
 
 import pandas as pd
 
@@ -39,11 +41,9 @@ from .rules import (
 class CandidateBlocker(Protocol):
     """Contrato Strategy para pré-filtrar candidatos sem perda (reduz custo quadrático)."""
 
-    def build(self, candidates: Sequence[CandidateRecord]) -> None:
-        ...
+    def build(self, candidates: Sequence[CandidateRecord]) -> None: ...
 
-    def get_candidates(self, target: TargetRecord) -> Sequence[CandidateRecord]:
-        ...
+    def get_candidates(self, target: TargetRecord) -> Sequence[CandidateRecord]: ...
 
 
 class FullScanBlocker:
@@ -113,9 +113,7 @@ class ReferenceIndexBuilder:
     """Constrói o índice oficial de referência para proteção anti-colisão."""
 
     @staticmethod
-    def build(
-        df_ref: pd.DataFrame | None, col_id: str | None, col_nome: str | None
-    ) -> ReferenceIndex:
+    def build(df_ref: pd.DataFrame | None, col_id: str | None, col_nome: str | None) -> ReferenceIndex:
         if df_ref is None or df_ref.empty or not col_id or not col_nome:
             return ReferenceIndex(enabled=False)
 
@@ -123,12 +121,15 @@ class ReferenceIndexBuilder:
         name_counts: Counter[tuple[str, ...]] = Counter()
         first_surname_counts: Counter[tuple[str, str]] = Counter()
 
-        for _, row in df_ref.iterrows():
-            ident = clean_digits(row[col_id])
-            norm = normalize_name(row[col_nome])
+        col_id_pos = df_ref.columns.get_loc(col_id)
+        col_nome_pos = df_ref.columns.get_loc(col_nome)
+        for row in df_ref.itertuples(index=False, name=None):
+            ident = clean_digits(row[col_id_pos])
+            raw_nome = row[col_nome_pos]
+            norm = normalize_name(raw_nome)
             toks = tuple(significant_tokens(norm))
             if ident:
-                by_identifier[ident] = str(row[col_nome]).strip()
+                by_identifier[ident] = str(raw_nome).strip()
             if toks:
                 name_counts[toks] += 1
                 first = toks[0]
@@ -161,27 +162,31 @@ class CandidateRecordsLoader:
         col_email = cols["candidata_email"]
         col_prio = cols["candidata_valor_prioridade"]
 
-        act_extra_cols = resolve_extra_columns(
-            df_cand, options.colunas_atividade_extra, exclude=set()
-        )
+        act_extra_cols = resolve_extra_columns(df_cand, options.colunas_atividade_extra, exclude=set())
+        pos_id = df_cand.columns.get_loc(col_id) if col_id else None
+        pos_nome = df_cand.columns.get_loc(col_nome) if col_nome else None
+        pos_email = df_cand.columns.get_loc(col_email) if col_email else None
+        pos_prio = df_cand.columns.get_loc(col_prio) if col_prio else None
+        pos_act = [df_cand.columns.get_loc(c) for c in act_extra_cols]
+        pos_extras = [(c, df_cand.columns.get_loc(c)) for c in extra_cols]
 
-        for _, row in df_cand.iterrows():
-            prio_val = parse_float(row[col_prio]) if col_prio else 0.0
+        for row in df_cand.itertuples(index=False, name=None):
+            prio_val = parse_float(row[pos_prio]) if pos_prio is not None else 0.0
             if options.filtrar_candidatos_ativos:
-                has_extra_act = any(parse_float(row[c]) > 0 for c in act_extra_cols)
+                has_extra_act = any(parse_float(row[p]) > 0 for p in pos_act)
                 is_active = prio_val > options.valor_minimo_ativo or (
                     options.valor_minimo_ativo == 0.0 and has_extra_act
                 )
             else:
                 is_active = True
 
-            raw_id = str(row[col_id]).strip() if col_id else ""
-            nome_raw = str(row[col_nome]).strip() if col_nome else ""
-            email_raw = str(row[col_email]).strip() if col_email else ""
+            raw_id = str(row[pos_id]).strip() if pos_id is not None else ""
+            nome_raw = str(row[pos_nome]).strip() if pos_nome is not None else ""
+            email_raw = str(row[pos_email]).strip() if pos_email is not None else ""
             norm_n = normalize_name(nome_raw)
             toks = tuple(significant_tokens(norm_n))
 
-            extras = tuple((c, row[c]) for c in extra_cols)
+            extras = tuple((c, row[p]) for c, p in pos_extras)
             rec = CandidateRecord(
                 idx=len(active) if is_active else len(inactive),
                 identifier=clean_digits(raw_id),
@@ -274,6 +279,8 @@ class ReconciliationEngine:
         df_candidata: pd.DataFrame,
         df_referencia: pd.DataFrame | None,
         config: dict[str, Any],
+        on_progress: Callable[[int, int, str], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ReconciliationResult:
         ctx_cfg = config.get("contexto", {})
         col_cfg = config.get("colunas", {})
@@ -336,9 +343,7 @@ class ReconciliationEngine:
         principal_extras = resolve_extra_columns(
             df_principal, col_cfg.get("principal_extras", []), principal_used
         )
-        cand_extras = resolve_extra_columns(
-            df_candidata, col_cfg.get("candidata_extras", []), cand_used
-        )
+        cand_extras = resolve_extra_columns(df_candidata, col_cfg.get("candidata_extras", []), cand_used)
 
         active_records, inactive_records = CandidateRecordsLoader.load(
             df_candidata, cand_cols, cand_extras, options
@@ -363,11 +368,37 @@ class ReconciliationEngine:
         has_priority_col = cand_cols["candidata_valor_prioridade"] is not None
 
         # Passada 1: avalia todos os registros da base principal via Blocker + RulePipeline
-        for seq_idx, (_, prow) in enumerate(df_principal.iterrows()):
-            raw_id = str(prow[target_cols["principal_id"]]).strip() if target_cols["principal_id"] else ""
+        p_pos_id = (
+            df_principal.columns.get_loc(target_cols["principal_id"]) if target_cols["principal_id"] else None
+        )
+        p_pos_nome = (
+            df_principal.columns.get_loc(target_cols["principal_nome"])
+            if target_cols["principal_nome"]
+            else None
+        )
+        p_pos_email = (
+            df_principal.columns.get_loc(target_cols["principal_email"])
+            if target_cols["principal_email"]
+            else None
+        )
+        p_pos_extras = [(c, df_principal.columns.get_loc(c)) for c in principal_extras]
+        total_rows = len(df_principal)
+
+        for seq_idx, prow in enumerate(df_principal.itertuples(index=False, name=None)):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+            if on_progress is not None and (
+                seq_idx == 0 or (seq_idx + 1) % 50 == 0 or seq_idx + 1 == total_rows
+            ):
+                on_progress(
+                    seq_idx + 1,
+                    max(total_rows, 1),
+                    f"Analisando registro {seq_idx + 1} de {total_rows}...",
+                )
+            raw_id = str(prow[p_pos_id]).strip() if p_pos_id is not None else ""
             t_id = clean_digits(raw_id)
-            t_nome = str(prow[target_cols["principal_nome"]]).strip() if target_cols["principal_nome"] else ""
-            t_email = str(prow[target_cols["principal_email"]]).strip() if target_cols["principal_email"] else ""
+            t_nome = str(prow[p_pos_nome]).strip() if p_pos_nome is not None else ""
+            t_email = str(prow[p_pos_email]).strip() if p_pos_email is not None else ""
 
             if not t_id and not t_nome and not t_email:
                 empty_targets_skipped += 1
@@ -385,7 +416,7 @@ class ReconciliationEngine:
                 email_low=t_email.lower(),
                 email_alpha=email_local_alpha(t_email),
                 email_domain=email_domain(t_email),
-                extra_fields=tuple((c, prow[c]) for c in principal_extras),
+                extra_fields=tuple((c, prow[p]) for c, p in p_pos_extras),
             )
 
             candidates: list[tuple[MatchEvaluation, CandidateRecord]] = []
@@ -446,9 +477,7 @@ class ReconciliationEngine:
         # Passada 2: filtra candidatos já reivindicados na Passada 1 e trata sem correspondência
         check_inactive = bool(options.buscar_em_inativos_quando_sem_match and inactive_records)
         for target, candidates in pending:
-            remaining = [
-                (ev, cand) for ev, cand in candidates if cand.idx not in claimed_active_indices
-            ]
+            remaining = [(ev, cand) for ev, cand in candidates if cand.idx not in claimed_active_indices]
             if remaining:
                 for ev, cand in remaining[:3]:
                     row_dict = format_match_row(
@@ -464,9 +493,7 @@ class ReconciliationEngine:
                 continue
 
             inactive_match = (
-                self._inactive_matcher.find_match(target, inactive_records)
-                if check_inactive
-                else None
+                self._inactive_matcher.find_match(target, inactive_records) if check_inactive else None
             )
             unmatched_row: dict[str, Any] = {
                 "identificador_principal": target.identifier,
@@ -541,9 +568,7 @@ class ReconciliationEngine:
             "candidatos_inativos": len(inactive_records),
             "candidatos_orfaos_ativos": orphan_active_count,
             "protecao_anti_colisao": (
-                "Ativada"
-                if reference_index.enabled
-                else "Desativada (base_referencia_oficial não informada)"
+                "Ativada" if reference_index.enabled else "Desativada (base_referencia_oficial não informada)"
             ),
             "confirmados_total": len(confirmed_df),
             "confirmados_id_recuperado": int(
@@ -551,9 +576,7 @@ class ReconciliationEngine:
             )
             if not confirmed_df.empty
             else 0,
-            "confirmados_id_correto": int(
-                (confirmed_df["SITUACAO"] == "IDENTIFICADOR_JA_CORRETO").sum()
-            )
+            "confirmados_id_correto": int((confirmed_df["SITUACAO"] == "IDENTIFICADOR_JA_CORRETO").sum())
             if not confirmed_df.empty
             else 0,
             "revisao_manual_registros": (
