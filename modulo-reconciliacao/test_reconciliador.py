@@ -468,6 +468,36 @@ class TestReconciliationRules(unittest.TestCase):
             )
             self.assertEqual(wb["Confirmados_Alta_Confianca"].max_row, 2)
 
+    def test_non_integer_index_and_inactive_same_local_idx_counted(self) -> None:
+        df_p = pd.DataFrame(
+            [{"matricula": "200000201", "nome": "PESSOA INDICE TEXTO", "NotaFinal": "0"}],
+            index=["row_a"],
+        )
+        df_c = pd.DataFrame(
+            [
+                {
+                    "usuario_id": "1",
+                    "identificador_externo": "200000201",
+                    "matricula_limpa": "200000201",
+                    "nome": "Pessoa Indice Texto",
+                    "email": "ativo@exemplo.local",
+                    "nota_parcial_100": "50.0",
+                },
+                {
+                    "usuario_id": "2",
+                    "identificador_externo": "200000201",
+                    "matricula_limpa": "200000201",
+                    "nome": "Pessoa Indice Texto",
+                    "email": "inativo@exemplo.local",
+                    "nota_parcial_100": "0",
+                },
+            ]
+        )
+        res = rec.reconcile_datasets(df_p, df_c, None, self.cfg)
+        self.assertEqual(len(res["confirmed"]), 1)
+        note = res["confirmed"].iloc[0]["OUTROS_REGISTROS_ASSOCIADOS"]
+        self.assertIn("1 outro(s)", note)
+
 
 class TestSolidAndDesignPatterns(unittest.TestCase):
     def setUp(self) -> None:

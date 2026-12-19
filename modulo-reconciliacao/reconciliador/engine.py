@@ -195,6 +195,7 @@ class CandidateRecordsLoader:
                 email_domain=email_domain(email_raw),
                 priority_value=round(prio_val, 2),
                 extra_fields=extras,
+                is_active=is_active,
             )
             if is_active:
                 active.append(rec)
@@ -362,7 +363,7 @@ class ReconciliationEngine:
         has_priority_col = cand_cols["candidata_valor_prioridade"] is not None
 
         # Passada 1: avalia todos os registros da base principal via Blocker + RulePipeline
-        for row_idx, prow in df_principal.iterrows():
+        for seq_idx, (_, prow) in enumerate(df_principal.iterrows()):
             raw_id = str(prow[target_cols["principal_id"]]).strip() if target_cols["principal_id"] else ""
             t_id = clean_digits(raw_id)
             t_nome = str(prow[target_cols["principal_nome"]]).strip() if target_cols["principal_nome"] else ""
@@ -374,7 +375,7 @@ class ReconciliationEngine:
 
             t_norm = normalize_name(t_nome)
             target = TargetRecord(
-                row_idx=int(row_idx),
+                row_idx=seq_idx,
                 identifier=t_id,
                 raw_identifier=raw_id,
                 name=t_nome,
@@ -423,11 +424,7 @@ class ReconciliationEngine:
                     if (options.buscar_em_inativos_quando_sem_match and inactive_records)
                     else None
                 )
-                extra_count = len(candidates) - 1 + (
-                    1
-                    if inactive_match and inactive_match.record.idx != best_cand.idx
-                    else 0
-                )
+                extra_count = len(candidates) - 1 + (1 if inactive_match is not None else 0)
                 extra_note = (
                     f"Sim ({extra_count} outro(s) registro(s) associado(s); veja Auditoria)"
                     if extra_count > 0

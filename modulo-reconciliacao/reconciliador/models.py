@@ -53,6 +53,7 @@ class CandidateRecord:
     email_domain: str
     priority_value: float
     extra_fields: tuple[tuple[str, Any], ...] = ()
+    is_active: bool = True
 
     @property
     def first_token(self) -> str:
