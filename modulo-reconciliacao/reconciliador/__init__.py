@@ -3,8 +3,10 @@
 from .applier import (
     ApplyResult,
     ApprovalDecision,
+    DecisionValue,
     FieldUpdateSpec,
     ReviewDecisionApplier,
+    SourceTier,
 )
 from .engine import (
     CandidateBlocker,
@@ -96,6 +98,7 @@ __all__ = [
     "ControlledFuzzyNameRule",
     "CsvTabularReader",
     "DEFAULT_CONFIG",
+    "DecisionValue",
     "DefaultInactiveRecordMatcher",
     "ExactEmailRule",
     "ExactFullNameRule",
@@ -130,6 +133,7 @@ __all__ = [
     "RulePipeline",
     "RuleRegistry",
     "SingleDigitFirstNameRule",
+    "SourceTier",
     "StringSimilarityBackend",
     "StrongPartialNameRule",
     "TabularReader",

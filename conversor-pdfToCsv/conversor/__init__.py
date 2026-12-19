@@ -19,7 +19,9 @@ from .models import (
     BatchConversionResult,
     ConversionOptions,
     ExtractedTable,
+    ExtractionStrategy,
     FileConversionResult,
+    OutputFormat,
 )
 
 __all__ = [
@@ -27,8 +29,10 @@ __all__ = [
     "ColumnCountNormalizer",
     "ConversionOptions",
     "ExtractedTable",
+    "ExtractionStrategy",
     "ExtractorRegistry",
     "FileConversionResult",
+    "OutputFormat",
     "PdfConversionEngine",
     "PdfPlumberExtractor",
     "PdfTableExtractor",

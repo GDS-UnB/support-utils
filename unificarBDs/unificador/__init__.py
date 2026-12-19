@@ -5,6 +5,7 @@ from .engine import ProgressCallback, UnificationEngine
 from .exporters import export_unification_result
 from .models import (
     FileReadReport,
+    OutputFormat,
     PositionalUnionPlan,
     UnificationOptions,
     UnificationResult,
@@ -29,6 +30,7 @@ __all__ = [
     "FileReadReport",
     "KeyDeduplication",
     "NoDeduplication",
+    "OutputFormat",
     "PositionalUnionPlan",
     "PresetValidator",
     "ProgressCallback",
