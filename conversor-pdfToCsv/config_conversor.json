@@ -1,0 +1,16 @@
+{
+  "_ajuda": "Configure abaixo o arquivo PDF ou pasta de PDFs para conversao. Para usuarios nao tecnicos, prefira abrir executar_suporte.bat na raiz do repositorio.",
+  "arquivos": {
+    "entrada": "dados/alunos-matriculados/listapresenca.pdf",
+    "pasta_saida": ""
+  },
+  "opcoes": {
+    "extrator": "pdfplumber",
+    "estrategia": "default",
+    "formato_saida": "ambos",
+    "deduplicar_cabecalhos": true,
+    "limpar_espacos_quebras": true,
+    "normalizar_colunas": true,
+    "incluir_coluna_pagina": false
+  }
+}

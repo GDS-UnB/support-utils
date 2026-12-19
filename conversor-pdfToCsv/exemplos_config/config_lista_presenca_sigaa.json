@@ -1,0 +1,16 @@
+{
+  "_ajuda": "Exemplo para listas de presenca exportadas do SIGAA com tabelas delimitadas por linhas.",
+  "arquivos": {
+    "entrada": "dados/alunos-matriculados/listapresenca.pdf",
+    "pasta_saida": "dados/lista_transformada"
+  },
+  "opcoes": {
+    "extrator": "pdfplumber",
+    "estrategia": "lattice",
+    "formato_saida": "csv",
+    "deduplicar_cabecalhos": true,
+    "limpar_espacos_quebras": true,
+    "normalizar_colunas": true,
+    "incluir_coluna_pagina": false
+  }
+}
