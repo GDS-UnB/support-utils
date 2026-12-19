@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import openpyxl
 import pandas as pd
@@ -108,7 +108,9 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(rec.classify_identifier_error("", "200000001"), "ID_PRINCIPAL_VAZIO")
         self.assertEqual(rec.classify_identifier_error("200000001", "90000000001"), "PROVAVEL_CPF")
         self.assertEqual(rec.classify_identifier_error("200000040", "200000049"), "ERRO_1_DIGITO")
-        self.assertEqual(rec.classify_identifier_error("205000050", "200050050"), "ERRO_2_DIGITOS_OU_INVERSAO")
+        self.assertEqual(
+            rec.classify_identifier_error("205000050", "200050050"), "ERRO_2_DIGITOS_OU_INVERSAO"
+        )
         self.assertEqual(rec.classify_identifier_error("123456", "123457", expected_len=6), "ERRO_1_DIGITO")
 
 
@@ -388,9 +390,30 @@ class TestReconciliationRules(unittest.TestCase):
         )
         df_c = pd.DataFrame(
             [
-                {"usuario_id": "1", "identificador_externo": "035", "matricula_limpa": "90000000001", "nome": "Bruno", "email": "200000001@aluno.unb.br", "nota_parcial_100": "32.99"},
-                {"usuario_id": "2", "identificador_externo": "200000049", "matricula_limpa": "200000049", "nome": "Diego", "email": "diegolima.teste@exemplo.local", "nota_parcial_100": "70"},
-                {"usuario_id": "3", "identificador_externo": "999", "matricula_limpa": "999999999", "nome": "Mariana Perera", "email": "m.teste@exemplo.local", "nota_parcial_100": "15"},
+                {
+                    "usuario_id": "1",
+                    "identificador_externo": "035",
+                    "matricula_limpa": "90000000001",
+                    "nome": "Bruno",
+                    "email": "200000001@aluno.unb.br",
+                    "nota_parcial_100": "32.99",
+                },
+                {
+                    "usuario_id": "2",
+                    "identificador_externo": "200000049",
+                    "matricula_limpa": "200000049",
+                    "nome": "Diego",
+                    "email": "diegolima.teste@exemplo.local",
+                    "nota_parcial_100": "70",
+                },
+                {
+                    "usuario_id": "3",
+                    "identificador_externo": "999",
+                    "matricula_limpa": "999999999",
+                    "nome": "Mariana Perera",
+                    "email": "m.teste@exemplo.local",
+                    "nota_parcial_100": "15",
+                },
             ]
         )
         res_mk = ReconciliationEngine(blocker=MultiKeyBlocker()).reconcile(df_p, df_c, None, self.cfg)
@@ -628,6 +651,216 @@ class TestSolidAndDesignPatterns(unittest.TestCase):
         )
         self.assertEqual(res.unmatched.iloc[0]["COMO_ENCONTRADO_INATIVO"], "CUSTOM_DIP")
         self.assertEqual(res.unmatched.iloc[0]["ID_INATIVO"], "")
+
+    def test_custom_similarity_backend_and_json_audit(self) -> None:
+        from reconciliador import (
+            JsonSummaryExporter,
+            get_default_similarity_backend,
+            set_default_similarity_backend,
+            token_matches,
+        )
+
+        class AlwaysMatchBackend:
+            def ratio(self, a: str, b: str) -> float:
+                return 100.0
+
+            def token_sort_ratio(self, a: str, b: str) -> float:
+                return 100.0
+
+            def damerau_levenshtein_distance(self, a: str, b: str) -> int:
+                return 0
+
+        original = get_default_similarity_backend()
+        try:
+            set_default_similarity_backend(AlwaysMatchBackend())
+            self.assertTrue(token_matches("ALFA", "ZZZZ"))
+        finally:
+            set_default_similarity_backend(original)
+
+        res = ReconciliationEngine().reconcile(
+            pd.DataFrame([{"matricula": "200000301", "nome": "Ana Teste", "NotaFinal": "0"}]),
+            pd.DataFrame(
+                [
+                    {
+                        "usuario_id": "1",
+                        "identificador_externo": "200000301",
+                        "matricula_limpa": "200000301",
+                        "nome": "Ana Teste",
+                        "email": "ana.teste@exemplo.local",
+                        "nota_parcial_100": "80.0",
+                    }
+                ]
+            ),
+            None,
+            self.cfg,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out_json = Path(tmp) / "res.json"
+            JsonSummaryExporter(include_audit=True).export(res, out_json)
+            data = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertIn("audit", data)
+            self.assertEqual(len(data["audit"]), 1)
+
+    def test_inactive_matcher_o1_paths(self) -> None:
+        from reconciliador import DefaultInactiveRecordMatcher
+
+        def _make_cand(idx: int, ident: str, name: str, email: str) -> CandidateRecord:
+            norm = rec.normalize_name(name)
+            return CandidateRecord(
+                idx=idx,
+                identifier=ident,
+                raw_identifier=ident,
+                name=name,
+                norm_name=norm,
+                tokens=tuple(rec.significant_tokens(norm)),
+                email=email,
+                email_low=email.lower(),
+                email_alpha="",
+                email_domain="",
+                priority_value=0.0,
+                is_active=False,
+            )
+
+        inactives = [
+            _make_cand(0, "200000401", "Pessoa Um", "um@exemplo.local"),
+            _make_cand(1, "200000402", "Pessoa Dois", "200000403@aluno.unb.br"),
+            _make_cand(2, "200000404", "Carlos Exemplo Teste", "carlos@exemplo.local"),
+        ]
+        matcher = DefaultInactiveRecordMatcher()
+
+        def _make_target(ident: str, name: str, email: str) -> TargetRecord:
+            norm = rec.normalize_name(name)
+            return TargetRecord(
+                row_idx=0,
+                identifier=ident,
+                raw_identifier=ident,
+                name=name,
+                norm_name=norm,
+                tokens=tuple(rec.significant_tokens(norm)),
+                email=email,
+                email_low=email.lower(),
+                email_alpha="",
+                email_domain="",
+            )
+
+        m_id = matcher.find_match(_make_target("200000401", "X", ""), inactives)
+        self.assertIsNotNone(m_id)
+        self.assertEqual(m_id.via, "IDENTIFICADOR_EXATO")
+        m_email = matcher.find_match(_make_target("", "X", "um@exemplo.local"), inactives)
+        self.assertIsNotNone(m_email)
+        self.assertEqual(m_email.via, "EMAIL_EXATO")
+        m_in_email = matcher.find_match(_make_target("200000403", "X", ""), inactives)
+        self.assertIsNotNone(m_in_email)
+        self.assertEqual(m_in_email.via, "IDENTIFICADOR_NO_EMAIL")
+        m_name = matcher.find_match(_make_target("999999999", "Carlos Exemplo Teste", ""), inactives)
+        self.assertIsNotNone(m_name)
+        self.assertEqual(m_name.via, "NOME_COMPLETO_EXATO")
+
+    def test_review_decision_applier_end_to_end_and_conflict_guard(self) -> None:
+        from reconciliador import ApprovalDecision, FieldUpdateSpec, ReviewDecisionApplier
+
+        base_df = pd.DataFrame(
+            [
+                {"matricula": "200000501", "nome": "Ana Alta", "NotaFinal": "0", "OBS": "orig1"},
+                {"matricula": "200000502", "nome": "Bruno Manual", "NotaFinal": "0", "OBS": "orig2"},
+                {"matricula": "200000503", "nome": "Carla Intocada", "NotaFinal": "7.5", "OBS": "orig3"},
+            ]
+        )
+        decisions = [
+            ApprovalDecision(
+                target_key="200000501",
+                target_name="Ana Alta",
+                candidate_row={"nota_parcial_10": "8.9"},
+                decision="APROVAR",
+                source_tier="ALTA_CONFIANCA",
+                rule="R2_IDENTIFICADOR_NO_EMAIL",
+            ),
+            ApprovalDecision(
+                target_key="200000502",
+                target_name="Bruno Manual",
+                candidate_row={"nota_parcial_10": "6.0"},
+                decision="APROVAR",
+                source_tier="REVISAO_MANUAL",
+                rule="R6_NOME_PARCIAL_FORTE_SEM_CONFLITO",
+            ),
+            ApprovalDecision(
+                target_key="200000503",
+                target_name="Carla Intocada",
+                candidate_row={"nota_parcial_10": "1.0"},
+                decision="REJEITAR",
+                source_tier="REVISAO_MANUAL",
+                rule="R8_FUZZY_NOME_COMPLETO",
+            ),
+        ]
+        applier = ReviewDecisionApplier()
+        applied = applier.apply(
+            base_df,
+            key_column="matricula",
+            decisions=decisions,
+            field_updates=[FieldUpdateSpec(target_column="NotaFinal", source_column="nota_parcial_10")],
+        )
+        self.assertEqual(applied.corrected_df.iloc[0]["NotaFinal"], "8.9")
+        self.assertEqual(applied.corrected_df.iloc[1]["NotaFinal"], "6.0")
+        self.assertEqual(applied.corrected_df.iloc[2]["NotaFinal"], "7.5")
+        self.assertEqual(applied.corrected_df.iloc[0]["OBS"], "orig1")
+        self.assertEqual(len(applied.changelog_df), 2)
+        self.assertEqual(applied.stats["aprovados_alta_confianca"], 1)
+        self.assertEqual(applied.stats["aprovados_revisao_manual"], 1)
+        self.assertEqual(applied.stats["rejeitados"], 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_xlsx = applier.export_corrected(applied, Path(tmp) / "final.xlsx")
+            wb = openpyxl.load_workbook(out_xlsx)
+            self.assertEqual(wb.sheetnames, ["Resumo", "Base_Corrigida", "Auditoria_Alteracoes"])
+
+        # Dupla aprovacao para o mesmo registro deve falhar com ValueError explicativo
+        conflict_decisions = [
+            decisions[1],
+            ApprovalDecision(
+                target_key="200000502",
+                target_name="Bruno Manual",
+                candidate_row={"nota_parcial_10": "9.0"},
+                decision="APROVAR",
+                source_tier="REVISAO_MANUAL",
+                rule="R9_NOME_PARCIAL_COM_SOBRENOME_NO_EMAIL",
+            ),
+        ]
+        with self.assertRaisesRegex(ValueError, "Conflito de decisao"):
+            applier.apply(
+                base_df,
+                key_column="matricula",
+                decisions=conflict_decisions,
+                field_updates=[FieldUpdateSpec(target_column="NotaFinal", source_column="nota_parcial_10")],
+            )
+
+        # Leitura de planilha com DECISAO_EQUIPE
+        conf_df = pd.DataFrame(
+            [
+                {
+                    "identificador_principal": "200000501",
+                    "nome_principal": "Ana Alta",
+                    "SITUACAO": "IDENTIFICADOR_DIVERGENTE_RECUPERADO",
+                    "REGRA_MATCH": "R2",
+                    "CONFIANCA": 99.0,
+                    "nota_parcial_10": "8.9",
+                }
+            ]
+        )
+        rev_df = pd.DataFrame(
+            [
+                {
+                    "identificador_principal": "200000502",
+                    "nome_principal": "Bruno Manual",
+                    "SITUACAO": "REVISAO_MANUAL",
+                    "REGRA_MATCH": "R6",
+                    "CONFIANCA": 88.0,
+                    "nota_parcial_10": "6.0",
+                    "DECISAO_EQUIPE (APROVAR / REJEITAR)": "APROVAR",
+                }
+            ]
+        )
+        loaded_decs = applier.decisions_from_dataframes(conf_df, rev_df, approve_high_confidence=True)
+        self.assertEqual([d.decision for d in loaded_decs], ["APROVAR", "APROVAR"])
 
 
 if __name__ == "__main__":
