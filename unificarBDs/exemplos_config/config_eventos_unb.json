@@ -1,0 +1,20 @@
+{
+  "_ajuda": "Exemplo de unificacao de planilhas de eventos com preset de matricula UnB (sem precisar escrever Regex).",
+  "input_dir": "dados/eventos/entrada",
+  "output_dir": "eventos_consolidados",
+  "output_format": "xlsx",
+  "include_origin": true,
+  "read_error_policy": "interromper",
+  "column_mapping": {
+    "NOME": ["NOME COMPLETO", "NOME", "NOME_COMPLETO"],
+    "MATRICULA": ["MATRÍCULA", "MATRICULA"],
+    "EMAIL": ["EMAIL", "ENDEREÇO DE E-MAIL"],
+    "ORIGEM": ["ARQUIVO_ORIGEM", "ORIGEM"]
+  },
+  "validations": [
+    {
+      "column": "MATRICULA",
+      "preset": "matricula_unb_9d"
+    }
+  ]
+}

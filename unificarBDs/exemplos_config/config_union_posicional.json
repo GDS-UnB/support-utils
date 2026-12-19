@@ -1,0 +1,21 @@
+{
+  "_ajuda": "Exemplo de UNION posicional (1a coluna com 1a, 2a com 2a) entre planilhas com nomes diferentes.",
+  "input_dir": "dados/eventos/entrada",
+  "output_dir": "union_final",
+  "output_format": "ambos",
+  "include_origin": true,
+  "positional_union": {
+    "final_columns": ["NOME", "MATRICULA"],
+    "file_bindings": {
+      "evento_1.csv": ["NOME", "matrícula"],
+      "evento_2.csv": ["nome completo", "matricula"],
+      "evento_3.csv": ["Nome Completo", "Matricula"]
+    }
+  },
+  "validations": [
+    {
+      "column": "MATRICULA",
+      "preset": "matricula_unb_9d"
+    }
+  ]
+}
