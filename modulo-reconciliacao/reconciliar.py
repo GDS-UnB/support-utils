@@ -4,25 +4,29 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
-from pathlib import Path
 import sys
-from typing import Any, Sequence
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
-# Garante importação do pacote local mesmo quando chamado a partir da raiz do repositório
+# Garante importação do pacote local e support_core mesmo em execução direta
 _SCRIPT_DIR = Path(__file__).resolve().parent
-if str(_SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPT_DIR))
+_REPO_ROOT = _SCRIPT_DIR.parent
+for _p in (_SCRIPT_DIR, _REPO_ROOT):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from reconciliador import (  # noqa: E402
     COLUMN_ALIASES,
     DEFAULT_CONFIG,
     ExporterFactory,
+    FieldUpdateSpec,
     InteractiveConfigWizard,
     ReconciliationEngine,
     ReconciliationResult,
+    ReviewDecisionApplier,
     TabularReaderFactory,
     classify_identifier_error,
     load_config,
@@ -30,6 +34,8 @@ from reconciliador import (  # noqa: E402
     resolve_path,
     significant_tokens,
 )
+
+from support_core.os_utils import open_path_cross_platform  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -70,7 +76,9 @@ class ReconciliationFacade:
             logger.info("Lendo base de referência oficial: %s", ref_path)
             ref_df = self._reader_factory.read(ref_path)
         else:
-            logger.info("Base de referência oficial não configurada; seguindo sem índice anti-colisão externo.")
+            logger.info(
+                "Base de referência oficial não configurada; seguindo sem índice anti-colisão externo."
+            )
 
         logger.info("Lendo base principal: %s", principal_path)
         principal_df = self._reader_factory.read(principal_path)
@@ -84,8 +92,7 @@ class ReconciliationFacade:
             out_dir = principal_path.parent / "reconciliacao_output"
 
         nome_relatorio = (
-            arq.get("nome_relatorio", "Reconciliacao_Bases.xlsx").strip()
-            or "Reconciliacao_Bases.xlsx"
+            arq.get("nome_relatorio", "Reconciliacao_Bases.xlsx").strip() or "Reconciliacao_Bases.xlsx"
         )
         if "." not in Path(nome_relatorio).name:
             nome_relatorio += ".xlsx"
@@ -116,18 +123,13 @@ class ReconciliationFacade:
         )
         print(f"Relatório salvo em           : {saved}\n")
 
-        should_open = open_after or bool(
-            config.get("opcoes", {}).get("abrir_relatorio_ao_finalizar", False)
-        )
+        should_open = open_after or bool(config.get("opcoes", {}).get("abrir_relatorio_ao_finalizar", False))
         if not should_open and ask_open:
             resp = input("Deseja abrir o relatório Excel gerado agora? (S/N) [S]: ").strip().lower()
             should_open = resp in ("", "s", "sim")
 
-        if should_open and hasattr(os, "startfile"):
-            try:
-                os.startfile(str(saved))
-            except OSError as err:
-                logger.warning("Não foi possível abrir o arquivo automaticamente: %s", err)
+        if should_open:
+            open_path_cross_platform(saved)
 
         return saved
 
@@ -139,9 +141,7 @@ def reconcile_datasets(
     config: dict[str, Any],
 ) -> dict[str, Any]:
     return (
-        ReconciliationEngine()
-        .reconcile(df_principal, df_candidata, df_referencia, config)
-        .as_legacy_dict()
+        ReconciliationEngine().reconcile(df_principal, df_candidata, df_referencia, config).as_legacy_dict()
     )
 
 
@@ -199,11 +199,79 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Pergunta ao final se deseja abrir o relatório Excel gerado.",
     )
+    parser.add_argument(
+        "--aplicar-revisao",
+        type=str,
+        default="",
+        help="Caminho do relatório Excel de reconciliação para aplicar aprovações sobre uma tabela base.",
+    )
+    parser.add_argument(
+        "--base",
+        type=str,
+        default="",
+        help="Tabela base alvo (CSV/XLSX) para receber as correções aprovadas.",
+    )
+    parser.add_argument(
+        "--chave-base",
+        type=str,
+        default="matricula",
+        help="Coluna identificadora na tabela base (padrão: matricula).",
+    )
+    parser.add_argument(
+        "--atualizar-colunas",
+        type=str,
+        default="",
+        help="Pares destino=origem separados por vírgula (ex.: NotaFinal=nota_parcial_10).",
+    )
+    parser.add_argument(
+        "--saida",
+        type=str,
+        default="",
+        help="Caminho do arquivo final corrigido (opcional).",
+    )
     args = parser.parse_args(argv)
 
     script_dir = Path(__file__).resolve().parent
     repo_root = script_dir.parent
     default_cfg_path = script_dir / "config_reconciliacao.json"
+
+    if args.aplicar_revisao:
+        try:
+            if not args.base or not args.atualizar_colunas:
+                raise ValueError(
+                    "Ao usar --aplicar-revisao, informe também --base e --atualizar-colunas "
+                    "(ex.: NotaFinal=nota_parcial_10)."
+                )
+            updates: list[FieldUpdateSpec] = []
+            for pair in args.atualizar_colunas.split(","):
+                if "=" not in pair:
+                    raise ValueError(
+                        f"Par inválido '{pair}' em --atualizar-colunas. Use o formato destino=origem."
+                    )
+                tgt, src = pair.split("=", 1)
+                updates.append(FieldUpdateSpec(target_column=tgt.strip(), source_column=src.strip()))
+
+            base_path = Path(args.base).resolve()
+            reconc_path = Path(args.aplicar_revisao).resolve()
+            reader = TabularReaderFactory.create_default()
+            base_df = reader.read(base_path)
+            applier = ReviewDecisionApplier()
+            conf_df, rev_df = applier.load_reconciliation_workbook(reconc_path, reader_factory=reader)
+            decisions = applier.decisions_from_dataframes(conf_df, rev_df, approve_high_confidence=True)
+            applied = applier.apply(base_df, args.chave_base, decisions, updates)
+            out_path = (
+                Path(args.saida).resolve()
+                if args.saida
+                else base_path.with_name(f"{base_path.stem}_CORRIGIDA.xlsx")
+            )
+            saved = applier.export_corrected(applied, out_path)
+            print(f"Planilha corrigida salva em: {saved}")
+            if args.abrir:
+                open_path_cross_platform(saved)
+            return 0
+        except Exception as exc:
+            logger.error("Falha ao aplicar revisão: %s", exc)
+            return 1
 
     cfg_path = Path(args.config).resolve() if args.config else default_cfg_path
     base_dirs = [cfg_path.parent, repo_root, Path.cwd()]

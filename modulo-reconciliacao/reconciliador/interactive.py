@@ -66,9 +66,7 @@ class InteractiveConfigWizard:
             optional=True,
         )
         principal_parent = (
-            Path(cfg["arquivos"]["base_principal"]).parent
-            if cfg["arquivos"]["base_principal"]
-            else repo_root
+            Path(cfg["arquivos"]["base_principal"]).parent if cfg["arquivos"]["base_principal"] else repo_root
         )
         cfg["arquivos"]["pasta_saida"] = pick_dir(
             "4/4 - Pasta onde salvar o relatório Excel", principal_parent / "reconciliacao_output"
@@ -77,14 +75,18 @@ class InteractiveConfigWizard:
         if root is not None:
             root.destroy()
 
-        filtrar = input(
-            "\nDeseja filtrar apenas candidatos ativos com valor/nota > 0 (ex: notas do app)? (S/N) [N]: "
-        ).strip().lower()
+        filtrar = (
+            input(
+                "\nDeseja filtrar apenas candidatos ativos com valor/nota > 0 (ex: notas do app)? (S/N) [N]: "
+            )
+            .strip()
+            .lower()
+        )
         cfg["opcoes"]["filtrar_candidatos_ativos"] = filtrar == "s"
 
-        salvar = input(
-            "Deseja salvar essas escolhas no config_reconciliacao.json? (S/N) [N]: "
-        ).strip().lower()
+        salvar = (
+            input("Deseja salvar essas escolhas no config_reconciliacao.json? (S/N) [N]: ").strip().lower()
+        )
         if salvar == "s":
             with open(save_target, "w", encoding="utf-8") as f:
                 json.dump(cfg, f, ensure_ascii=False, indent=2)
