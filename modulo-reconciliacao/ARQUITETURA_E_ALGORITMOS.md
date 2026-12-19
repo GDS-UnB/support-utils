@@ -82,6 +82,7 @@ from reconciliador import (
     create_default_registry,
 )
 
+
 class CustomExternalIdRule:
     name = "R10_ID_EXTERNO_CUSTOM"
     priority = 25
@@ -99,6 +100,7 @@ class CustomExternalIdRule:
                 explanation="Casamento por código externo customizado.",
             )
         return None
+
 
 registry = create_default_registry().register(CustomExternalIdRule())
 engine = ReconciliationEngine(rule_pipeline=registry.build_pipeline())
