@@ -171,6 +171,56 @@ def resolve_extra_columns(df: pd.DataFrame, requested: Sequence[str], exclude: s
     return resolved
 
 
+_LEGACY_FILE_RENAMES = {
+    "alunos_sr": "base_principal",
+    "notas_app": "base_candidata",
+    "lista_matriculados": "base_referencia_oficial",
+}
+_LEGACY_COL_RENAMES = {
+    "sr_matricula": "principal_id",
+    "sr_nome": "principal_nome",
+    "sr_email": "principal_email",
+    "app_matricula_limpa": "candidata_id",
+    "app_nome": "candidata_nome",
+    "app_email": "candidata_email",
+    "app_nota_parcial": "candidata_valor_prioridade",
+    "lista_matricula": "referencia_id",
+    "lista_nome": "referencia_nome",
+}
+_LEGACY_OPT_RENAMES = {
+    "nota_minima_atividade": "valor_minimo_ativo",
+    "distancia_maxima_matricula": "distancia_maxima_id",
+}
+
+
+def _rename_keys(mapping: dict[str, Any], renames: dict[str, str]) -> None:
+    for old_k, new_k in renames.items():
+        if old_k in mapping and new_k not in mapping:
+            mapping[new_k] = mapping.pop(old_k)
+
+
+def _apply_legacy_sr_defaults(col_in: dict[str, Any], opt_in: dict[str, Any], ctx_in: dict[str, Any]) -> None:
+    if not col_in.get("principal_extras"):
+        sr_nota = col_in.get("sr_nota_atual", "").strip()
+        col_in["principal_extras"] = [sr_nota] if sr_nota else ["NotaFinal"]
+    if not col_in.get("candidata_extras"):
+        col_in["candidata_extras"] = [
+            col_in.get("app_usuario_id", "").strip() or "usuario_id",
+            col_in.get("app_identificador", "").strip() or "identificador_externo",
+            "nota_parcial_100",
+            "nota_parcial_10",
+            "qtd_quizzes_realizados",
+            "semanas_reportadas",
+            "total_reportes",
+        ]
+    opt_in.setdefault("filtrar_candidatos_ativos", True)
+    opt_in.setdefault("colunas_atividade_extra", ["qtd_quizzes_realizados", "total_reportes"])
+    if not ctx_in.get("titulo_relatorio"):
+        ctx_in["titulo_relatorio"] = "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App"
+        ctx_in.setdefault("nome_base_principal", "SR")
+        ctx_in.setdefault("nome_base_candidata", "App")
+
+
 def _migrate_legacy_config(user_cfg: dict[str, Any]) -> dict[str, Any]:
     """Traduz chaves legadas (alunos_sr, notas_app, sr_*, app_*, lista_*) para o schema genérico."""
     arq_in = dict(user_cfg.get("arquivos", {}))
@@ -179,62 +229,11 @@ def _migrate_legacy_config(user_cfg: dict[str, Any]) -> dict[str, Any]:
     ctx_in = dict(user_cfg.get("contexto", {}))
 
     is_legacy_sr = "alunos_sr" in arq_in or "notas_app" in arq_in
-    if "alunos_sr" in arq_in and "base_principal" not in arq_in:
-        arq_in["base_principal"] = arq_in.pop("alunos_sr")
-    if "notas_app" in arq_in and "base_candidata" not in arq_in:
-        arq_in["base_candidata"] = arq_in.pop("notas_app")
-    if "lista_matriculados" in arq_in and "base_referencia_oficial" not in arq_in:
-        arq_in["base_referencia_oficial"] = arq_in.pop("lista_matriculados")
-
-    col_renames = {
-        "sr_matricula": "principal_id",
-        "sr_nome": "principal_nome",
-        "sr_email": "principal_email",
-        "app_matricula_limpa": "candidata_id",
-        "app_nome": "candidata_nome",
-        "app_email": "candidata_email",
-        "app_nota_parcial": "candidata_valor_prioridade",
-        "lista_matricula": "referencia_id",
-        "lista_nome": "referencia_nome",
-    }
-    for old_k, new_k in col_renames.items():
-        if old_k in col_in and new_k not in col_in:
-            col_in[new_k] = col_in.pop(old_k)
-
+    _rename_keys(arq_in, _LEGACY_FILE_RENAMES)
+    _rename_keys(col_in, _LEGACY_COL_RENAMES)
+    _rename_keys(opt_in, _LEGACY_OPT_RENAMES)
     if is_legacy_sr:
-        if not col_in.get("principal_extras"):
-            sr_nota = col_in.get("sr_nota_atual", "").strip()
-            col_in["principal_extras"] = [sr_nota] if sr_nota else ["NotaFinal"]
-        if not col_in.get("candidata_extras"):
-            extras = [
-                c
-                for c in (
-                    col_in.get("app_usuario_id", "").strip() or "usuario_id",
-                    col_in.get("app_identificador", "").strip() or "identificador_externo",
-                    "nota_parcial_100",
-                    "nota_parcial_10",
-                    "qtd_quizzes_realizados",
-                    "semanas_reportadas",
-                    "total_reportes",
-                )
-                if c
-            ]
-            col_in["candidata_extras"] = extras
-        if "filtrar_candidatos_ativos" not in opt_in:
-            opt_in["filtrar_candidatos_ativos"] = True
-        if "colunas_atividade_extra" not in opt_in:
-            opt_in["colunas_atividade_extra"] = ["qtd_quizzes_realizados", "total_reportes"]
-        if not ctx_in.get("titulo_relatorio"):
-            ctx_in["titulo_relatorio"] = (
-                "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App"
-            )
-            ctx_in.setdefault("nome_base_principal", "SR")
-            ctx_in.setdefault("nome_base_candidata", "App")
-
-    if "nota_minima_atividade" in opt_in and "valor_minimo_ativo" not in opt_in:
-        opt_in["valor_minimo_ativo"] = opt_in.pop("nota_minima_atividade")
-    if "distancia_maxima_matricula" in opt_in and "distancia_maxima_id" not in opt_in:
-        opt_in["distancia_maxima_id"] = opt_in.pop("distancia_maxima_matricula")
+        _apply_legacy_sr_defaults(col_in, opt_in, ctx_in)
 
     return {
         "contexto": {**DEFAULT_CONFIG["contexto"], **ctx_in},

@@ -47,61 +47,61 @@ class DisciplinaClosingFacade:
         self._grading_policy = grading_policy
         self._rounding_policy = rounding_policy
 
+    @staticmethod
+    def _evaluate_row(
+        idx: int,
+        row: pd.Series,
+        cols: tuple[str, str | None, str | None, str | None, str | None],
+        options: ClosingOptions,
+        grading: GradingPolicy,
+        rounding: RoundingPolicy,
+    ) -> GradeEvaluation:
+        grade_col, freq_col, mention_col, id_col, name_col = cols
+        orig_grade = parse_decimal(row[grade_col], default=Decimal("0"))
+        freq = (
+            parse_decimal(row[freq_col], default=Decimal("100")) if freq_col is not None else Decimal("100")
+        )
+        scaled_0_10 = convert_grade_scale(orig_grade, options.scale_mode)
+        raw_mention = str(row[mention_col]).strip().upper() if mention_col is not None else ""
+        prev_mention = raw_mention or grading.evaluate_mention(scaled_0_10, freq)
+        final_0_10, rounded, reason = rounding.apply(scaled_0_10, freq, options.min_frequency)
+        final_mention = grading.evaluate_mention(final_0_10, freq)
+        return GradeEvaluation(
+            row_index=idx,
+            student_id=str(row[id_col]).strip() if id_col is not None else "",
+            student_name=str(row[name_col]).strip() if name_col is not None else "",
+            frequency=freq,
+            original_grade=orig_grade,
+            scaled_grade_0_10=scaled_0_10,
+            final_grade_0_10=final_0_10,
+            display_final_grade=format_display_grade(final_0_10, options.scale_mode),
+            previous_mention=prev_mention,
+            final_mention=final_mention,
+            delta_0_10=final_0_10 - scaled_0_10,
+            rounded=rounded,
+            reason=reason,
+        )
+
     def preview_closing(self, df: pd.DataFrame, options: ClosingOptions) -> ClosingPreview:
         """Avalia todos os registros sem modificar a planilha, destacando candidatos ao arredondamento."""
         grade_col = _find_col(df, options.grade_column, required=True)
         if grade_col is None:
             raise KeyError(f"Coluna '{options.grade_column}' nao encontrada na planilha.")
-        freq_col = _find_col(df, options.frequency_column, required=False)
-        mention_col = _find_col(df, options.mention_column, required=False)
-        id_col = _find_col(df, options.id_column, required=False)
-        name_col = _find_col(df, options.name_column, required=False)
-
+        cols = (
+            grade_col,
+            _find_col(df, options.frequency_column, required=False),
+            _find_col(df, options.mention_column, required=False),
+            _find_col(df, options.id_column, required=False),
+            _find_col(df, options.name_column, required=False),
+        )
         grading = self._grading_policy or UnbGradingPolicy(min_frequency=options.min_frequency)
         rounding = self._rounding_policy or BoundaryRoundingPolicy(tolerance=options.rounding_tolerance)
         probable_100 = detect_probable_0_100_scale(df[grade_col])
 
-        evaluations: list[GradeEvaluation] = []
-        candidates: list[GradeEvaluation] = []
-
-        for idx in range(len(df)):
-            row = df.iloc[idx]
-            orig_grade = parse_decimal(row[grade_col], default=Decimal("0"))
-            freq = (
-                parse_decimal(row[freq_col], default=Decimal("100"))
-                if freq_col is not None
-                else Decimal("100")
-            )
-            scaled_0_10 = convert_grade_scale(orig_grade, options.scale_mode)
-            prev_mention = (
-                str(row[mention_col]).strip().upper()
-                if mention_col is not None and str(row[mention_col]).strip()
-                else grading.evaluate_mention(scaled_0_10, freq)
-            )
-            final_0_10, rounded, reason = rounding.apply(scaled_0_10, freq, options.min_frequency)
-            final_mention = grading.evaluate_mention(final_0_10, freq)
-            disp_grade = format_display_grade(final_0_10, options.scale_mode)
-            delta = final_0_10 - scaled_0_10
-
-            ev = GradeEvaluation(
-                row_index=idx,
-                student_id=str(row[id_col]).strip() if id_col is not None else "",
-                student_name=str(row[name_col]).strip() if name_col is not None else "",
-                frequency=freq,
-                original_grade=orig_grade,
-                scaled_grade_0_10=scaled_0_10,
-                final_grade_0_10=final_0_10,
-                display_final_grade=disp_grade,
-                previous_mention=prev_mention,
-                final_mention=final_mention,
-                delta_0_10=delta,
-                rounded=rounded,
-                reason=reason,
-            )
-            evaluations.append(ev)
-            if rounded:
-                candidates.append(ev)
-
+        evaluations = [
+            self._evaluate_row(idx, df.iloc[idx], cols, options, grading, rounding) for idx in range(len(df))
+        ]
+        candidates = [ev for ev in evaluations if ev.rounded]
         stats = {
             "total_registros": len(evaluations),
             "elegiveis_arredondamento": len(candidates),
@@ -116,6 +116,39 @@ class DisciplinaClosingFacade:
             probable_0_100_detected=probable_100,
             stats=stats,
         )
+
+    @staticmethod
+    def _resolve_applied_action(
+        ev: GradeEvaluation,
+        excluded: set[int],
+        options: ClosingOptions,
+        grading: GradingPolicy,
+    ) -> tuple[Decimal, str, str, str]:
+        if ev.row_index in excluded and ev.rounded:
+            new_grade = ev.scaled_grade_0_10
+            return (
+                format_display_grade(new_grade, options.scale_mode),
+                grading.evaluate_mention(new_grade, ev.frequency),
+                "ARREDONDAMENTO_DESMARCADO",
+                "Desmarcado manualmente na previa.",
+            )
+        if ev.rounded:
+            return ev.display_final_grade, ev.final_mention, "ARREDONDAMENTO_MENCAO", ev.reason
+        if options.scale_mode == "converter_0_100_para_0_10" and ev.original_grade > 0:
+            return (
+                ev.display_final_grade,
+                ev.final_mention,
+                "CONVERSAO_ESCALA",
+                "Nota convertida da escala 0-100 para 0-10.",
+            )
+        if ev.final_mention != ev.previous_mention:
+            return (
+                ev.display_final_grade,
+                ev.final_mention,
+                "RECALCULO_MENCAO",
+                "Mencao recalculada pela escala oficial UnB.",
+            )
+        return ev.display_final_grade, ev.final_mention, "", ""
 
     def apply_closing(
         self,
@@ -139,41 +172,19 @@ class DisciplinaClosingFacade:
 
         grade_pos = int(final_df.columns.get_loc(grade_col))
         mention_pos = int(final_df.columns.get_loc(mention_col))
-
         audit_rows: list[dict[str, str | int]] = []
         timestamp = datetime.now().isoformat(timespec="seconds")
         applied_roundings = 0
         scale_converted = 0
 
         for ev in preview.evaluations:
-            if ev.row_index in excluded and ev.rounded:
-                new_grade_0_10 = ev.scaled_grade_0_10
-                new_mention = grading.evaluate_mention(new_grade_0_10, ev.frequency)
-                disp = format_display_grade(new_grade_0_10, options.scale_mode)
-                action = "ARREDONDAMENTO_DESMARCADO"
-                reason = "Desmarcado manualmente na previa."
-            else:
-                new_grade_0_10 = ev.final_grade_0_10
-                new_mention = ev.final_mention
-                disp = ev.display_final_grade
-                if ev.rounded:
-                    action = "ARREDONDAMENTO_MENCAO"
-                    reason = ev.reason
-                    applied_roundings += 1
-                elif options.scale_mode == "converter_0_100_para_0_10" and ev.original_grade > 0:
-                    action = "CONVERSAO_ESCALA"
-                    reason = "Nota convertida da escala 0-100 para 0-10."
-                    scale_converted += 1
-                elif new_mention != ev.previous_mention:
-                    action = "RECALCULO_MENCAO"
-                    reason = "Mencao recalculada pela escala oficial UnB."
-                else:
-                    action = ""
-                    reason = ""
-
+            disp, new_mention, action, reason = self._resolve_applied_action(ev, excluded, options, grading)
             final_df.iat[ev.row_index, grade_pos] = f"{disp:.2f}"
             final_df.iat[ev.row_index, mention_pos] = new_mention
-
+            if action == "ARREDONDAMENTO_MENCAO":
+                applied_roundings += 1
+            elif action == "CONVERSAO_ESCALA":
+                scale_converted += 1
             if action:
                 audit_rows.append(
                     {
@@ -191,7 +202,6 @@ class DisciplinaClosingFacade:
                     }
                 )
 
-        audit_df = pd.DataFrame(audit_rows)
         stats = {
             **preview.stats,
             "arredondamentos_aplicados": applied_roundings,
@@ -199,7 +209,7 @@ class DisciplinaClosingFacade:
             "notas_convertidas_escala": scale_converted,
             "total_auditoria": len(audit_rows),
         }
-        return ClosingResult(final_df=final_df, audit_df=audit_df, stats=stats)
+        return ClosingResult(final_df=final_df, audit_df=pd.DataFrame(audit_rows), stats=stats)
 
     @staticmethod
     def export_closing(

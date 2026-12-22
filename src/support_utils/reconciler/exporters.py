@@ -9,10 +9,18 @@ from typing import Protocol
 
 import openpyxl
 import pandas as pd
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, PatternFill
+
+from support_utils.core.io import SheetSpec, StyledExcelWriter
 
 from .models import ReconciliationResult
+
+_RECONCILIATION_STATUS_FILLS: dict[str, str] = {
+    "IDENTIFICADOR_DIVERGENTE_RECUPERADO": "E2EFDA",
+    "IDENTIFICADOR_JA_CORRETO": "DDEBF7",
+    "REVISAO_MANUAL": "FFF2CC",
+}
+_DECISION_HIGHLIGHT: dict[str, str] = {"DECISAO_EQUIPE": "BF9000"}
 
 
 class ReportExporter(Protocol):
@@ -30,71 +38,14 @@ class ExcelReportExporter:
         df: pd.DataFrame,
         status_col: str | None = None,
     ) -> None:
-        header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
-        header_font = Font(color="FFFFFF", bold=True)
-        recovered_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
-        same_id_fill = PatternFill(start_color="DDEBF7", end_color="DDEBF7", fill_type="solid")
-        review_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
-        decision_header_fill = PatternFill(start_color="BF9000", end_color="BF9000", fill_type="solid")
-
-        headers = list(df.columns)
-        text_cols = {
-            "identificador_principal",
-            "identificador_candidata",
-            "ID_INATIVO",
-            "usuario_id",
-            "identificador_externo",
-            "MATRÍCULA",
-            "MATRICULA",
-        }
-        float_cols = {"CONFIANCA", "valor_prioridade_candidata", "nota_parcial_100", "nota_parcial_10"}
-
-        if not headers:
-            ws.append(["Nenhum registro nesta categoria."])
-            ws["A1"].font = Font(italic=True, color="595959")
-            ws.column_dimensions["A"].width = 45
-            return
-
-        ws.append(headers)
-        for col_idx, col_name in enumerate(headers, start=1):
-            cell = ws.cell(row=1, column=col_idx)
-            cell.fill = decision_header_fill if "DECISAO_EQUIPE" in col_name else header_fill
-            cell.font = header_font
-            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-
-        for row_idx, record in enumerate(df.to_dict("records"), start=2):
-            row_fill = None
-            if status_col and status_col in record:
-                val = record[status_col]
-                if val == "IDENTIFICADOR_DIVERGENTE_RECUPERADO":
-                    row_fill = recovered_fill
-                elif val == "IDENTIFICADOR_JA_CORRETO":
-                    row_fill = same_id_fill
-                elif val == "REVISAO_MANUAL":
-                    row_fill = review_fill
-
-            for col_idx, col_name in enumerate(headers, start=1):
-                val = record[col_name]
-                cell = ws.cell(row=row_idx, column=col_idx, value=val)
-                if col_name in text_cols and val is not None:
-                    cell.value = str(val)
-                    cell.number_format = "@"
-                elif col_name in float_cols and isinstance(val, (int, float)):
-                    cell.number_format = "0.00"
-                if row_fill is not None:
-                    cell.fill = row_fill
-                cell.alignment = Alignment(vertical="center")
-
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(df) + 1}"
-
-        for col_idx, col_name in enumerate(headers, start=1):
-            max_len = len(str(col_name))
-            for row_idx in range(2, min(len(df) + 2, 200)):
-                val = ws.cell(row=row_idx, column=col_idx).value
-                if val is not None:
-                    max_len = max(max_len, len(str(val)))
-            ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 4, 12), 55)
+        spec = SheetSpec(
+            title=ws.title,
+            df=df,
+            status_col=status_col,
+            status_fills=_RECONCILIATION_STATUS_FILLS if status_col else {},
+            highlight_header_substrings=_DECISION_HIGHLIGHT,
+        )
+        StyledExcelWriter.style_worksheet(ws, spec)
 
     def export(self, result: ReconciliationResult, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)

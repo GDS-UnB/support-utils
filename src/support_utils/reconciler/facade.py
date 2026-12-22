@@ -165,6 +165,47 @@ def run_from_config(
     )
 
 
+def _parse_update_specs(raw_pairs: str) -> list[FieldUpdateSpec]:
+    updates: list[FieldUpdateSpec] = []
+    for pair in raw_pairs.split(","):
+        if "=" not in pair:
+            raise ValueError(f"Par inválido '{pair}' em --atualizar-colunas. Use o formato destino=origem.")
+        tgt, src = pair.split("=", 1)
+        updates.append(FieldUpdateSpec(target_column=tgt.strip(), source_column=src.strip()))
+    return updates
+
+
+def _run_apply_review(args: argparse.Namespace) -> int:
+    try:
+        if not args.base or not args.atualizar_colunas:
+            raise ValueError(
+                "Ao usar --aplicar-revisao, informe também --base e --atualizar-colunas "
+                "(ex.: NotaFinal=nota_parcial_10)."
+            )
+        updates = _parse_update_specs(args.atualizar_colunas)
+        base_path = Path(args.base).resolve()
+        reconc_path = Path(args.aplicar_revisao).resolve()
+        reader = TabularReaderFactory.create_default()
+        base_df = reader.read(base_path)
+        applier = ReviewDecisionApplier()
+        conf_df, rev_df = applier.load_reconciliation_workbook(reconc_path, reader_factory=reader)
+        decisions = applier.decisions_from_dataframes(conf_df, rev_df, approve_high_confidence=True)
+        applied = applier.apply(base_df, args.chave_base, decisions, updates)
+        out_path = (
+            Path(args.saida).resolve()
+            if args.saida
+            else base_path.with_name(f"{base_path.stem}_CORRIGIDA.xlsx")
+        )
+        saved = applier.export_corrected(applied, out_path)
+        print(f"Planilha corrigida salva em: {saved}")
+        if args.abrir:
+            open_path_cross_platform(saved)
+        return 0
+    except Exception as exc:
+        logger.error("Falha ao aplicar revisão: %s", exc)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Reconciliador multi-sinal genérico para cruzamento de bases de registros."
@@ -217,47 +258,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.aplicar_revisao:
+        return _run_apply_review(args)
+
     repo_root = Path(__file__).resolve().parents[3]
     default_cfg_path = repo_root / "configs" / "reconciler" / "default.json"
-
-    if args.aplicar_revisao:
-        try:
-            if not args.base or not args.atualizar_colunas:
-                raise ValueError(
-                    "Ao usar --aplicar-revisao, informe também --base e --atualizar-colunas "
-                    "(ex.: NotaFinal=nota_parcial_10)."
-                )
-            updates: list[FieldUpdateSpec] = []
-            for pair in args.atualizar_colunas.split(","):
-                if "=" not in pair:
-                    raise ValueError(
-                        f"Par inválido '{pair}' em --atualizar-colunas. Use o formato destino=origem."
-                    )
-                tgt, src = pair.split("=", 1)
-                updates.append(FieldUpdateSpec(target_column=tgt.strip(), source_column=src.strip()))
-
-            base_path = Path(args.base).resolve()
-            reconc_path = Path(args.aplicar_revisao).resolve()
-            reader = TabularReaderFactory.create_default()
-            base_df = reader.read(base_path)
-            applier = ReviewDecisionApplier()
-            conf_df, rev_df = applier.load_reconciliation_workbook(reconc_path, reader_factory=reader)
-            decisions = applier.decisions_from_dataframes(conf_df, rev_df, approve_high_confidence=True)
-            applied = applier.apply(base_df, args.chave_base, decisions, updates)
-            out_path = (
-                Path(args.saida).resolve()
-                if args.saida
-                else base_path.with_name(f"{base_path.stem}_CORRIGIDA.xlsx")
-            )
-            saved = applier.export_corrected(applied, out_path)
-            print(f"Planilha corrigida salva em: {saved}")
-            if args.abrir:
-                open_path_cross_platform(saved)
-            return 0
-        except Exception as exc:
-            logger.error("Falha ao aplicar revisão: %s", exc)
-            return 1
-
     cfg_path = Path(args.config).resolve() if args.config else default_cfg_path
     base_dirs = [cfg_path.parent, repo_root, Path.cwd()]
 
@@ -268,7 +273,6 @@ def main(argv: list[str] | None = None) -> int:
                 "Informe um caminho valido com --config ou use o Hub Grafico (executar_suporte.bat)."
             )
         config = load_config(cfg_path)
-
         ReconciliationFacade().run_from_config(
             config,
             base_dirs=base_dirs,

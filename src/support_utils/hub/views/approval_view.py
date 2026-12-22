@@ -140,6 +140,31 @@ class ApprovalView(BaseModuleView):
         except Exception as exc:
             self.show_error(translate_exception(exc))
 
+    def _render_decision_row(self, idx: int, dec: Any) -> None:
+        colors = {
+            "APROVAR": PALETTE["success_bg"],
+            "REJEITAR": PALETTE["error_bg"],
+        }
+        bg = colors.get(dec.decision, PALETTE["warning_bg"])
+        row = ctk.CTkFrame(self._list_frame, fg_color=bg, corner_radius=8)
+        row.pack(fill="x", padx=12, pady=3)
+        tier_tag = "ALTA" if dec.source_tier == "ALTA_CONFIANCA" else "REVISAO"
+        info = f"[{tier_tag}] {dec.target_key} — {dec.target_name}  ({dec.rule}, {dec.confidence:.0f}%)"
+        ctk.CTkLabel(row, text=info, font=FONTS["small"], text_color=PALETTE["text"], anchor="w").pack(
+            side="left", fill="x", expand=True, padx=10, pady=6
+        )
+        for label, val in [("Aprovar", "APROVAR"), ("Rejeitar", "REJEITAR"), ("Pendente", "PENDENTE")]:
+            is_sel = dec.decision == val
+            ctk.CTkButton(
+                row,
+                text=label,
+                width=72,
+                height=26,
+                fg_color=PALETTE["primary"] if is_sel else PALETTE["surface"],
+                text_color="#FFFFFF" if is_sel else PALETTE["text"],
+                command=lambda i=idx, v=val: self._set_decision(i, v),
+            ).pack(side="left", padx=2, pady=4)
+
     def _render_decisions(self) -> None:
         for child in self._list_frame.winfo_children():
             child.destroy()
@@ -161,29 +186,7 @@ class ApprovalView(BaseModuleView):
             return
 
         for idx, dec in enumerate(self._presenter.decisions[:120]):
-            bg = (
-                PALETTE["success_bg"]
-                if dec.decision == "APROVAR"
-                else (PALETTE["error_bg"] if dec.decision == "REJEITAR" else PALETTE["warning_bg"])
-            )
-            row = ctk.CTkFrame(self._list_frame, fg_color=bg, corner_radius=8)
-            row.pack(fill="x", padx=12, pady=3)
-            tier_tag = "ALTA" if dec.source_tier == "ALTA_CONFIANCA" else "REVISAO"
-            info = f"[{tier_tag}] {dec.target_key} — {dec.target_name}  ({dec.rule}, {dec.confidence:.0f}%)"
-            ctk.CTkLabel(row, text=info, font=FONTS["small"], text_color=PALETTE["text"], anchor="w").pack(
-                side="left", fill="x", expand=True, padx=10, pady=6
-            )
-            for label, val in [("Aprovar", "APROVAR"), ("Rejeitar", "REJEITAR"), ("Pendente", "PENDENTE")]:
-                is_sel = dec.decision == val
-                ctk.CTkButton(
-                    row,
-                    text=label,
-                    width=72,
-                    height=26,
-                    fg_color=PALETTE["primary"] if is_sel else PALETTE["surface"],
-                    text_color="#FFFFFF" if is_sel else PALETTE["text"],
-                    command=lambda i=idx, v=val: self._set_decision(i, v),
-                ).pack(side="left", padx=2, pady=4)
+            self._render_decision_row(idx, dec)
 
         if len(self._presenter.decisions) > 120:
             ctk.CTkLabel(

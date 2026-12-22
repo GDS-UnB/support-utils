@@ -61,6 +61,40 @@ class ColumnMapper:
         return pd.DataFrame(result_cols, index=df.index)
 
 
+def _slice_table_by_plan(
+    fname: str,
+    df: pd.DataFrame,
+    final_cols: Sequence[str],
+    selected_cols: Sequence[str | None],
+    include_origin: bool,
+) -> pd.DataFrame:
+    col_lookup = {str(c): idx for idx, c in enumerate(df.columns)}
+    norm_lookup = {normalize_col_label(c): idx for idx, c in enumerate(df.columns)}
+    out_data: dict[str, pd.Series] = {}
+
+    for final_name, src_name in zip(final_cols, selected_cols, strict=True):
+        if src_name is None or not str(src_name).strip():
+            out_data[final_name] = pd.Series([""] * len(df), index=df.index, dtype=str)
+            continue
+        src_idx = col_lookup.get(src_name, norm_lookup.get(normalize_col_label(src_name)))
+        if src_idx is None:
+            raise KeyError(
+                f"A coluna '{src_name}' selecionada para '{fname}' nao existe no arquivo. "
+                f"Colunas disponiveis: {list(df.columns)}"
+            )
+        out_data[final_name] = df.iloc[:, src_idx].fillna("").astype(str)
+
+    frame = pd.DataFrame(out_data, index=df.index)
+    if include_origin:
+        origin_col = next((c for c in frame.columns if normalize_col_label(c) == "origem"), None)
+        if origin_col is not None:
+            cleaned = frame[origin_col].replace(r"^\s*$", "", regex=True)
+            frame[origin_col] = cleaned.where(cleaned != "", fname)
+        else:
+            frame["ORIGEM"] = fname
+    return frame
+
+
 def apply_positional_union(
     tables_by_file: Mapping[str, pd.DataFrame],
     plan: PositionalUnionPlan,
@@ -73,41 +107,12 @@ def apply_positional_union(
 
     final_cols = [c.strip() for c in plan.final_columns]
     frames: list[pd.DataFrame] = []
-
     for fname, df in tables_by_file.items():
         if fname not in plan.file_bindings:
             raise KeyError(
                 f"O arquivo '{fname}' nao possui mapeamento posicional definido no plano de UNION."
             )
-        selected_cols = plan.file_bindings[fname]
-        col_lookup = {str(c): idx for idx, c in enumerate(df.columns)}
-        norm_lookup = {normalize_col_label(c): idx for idx, c in enumerate(df.columns)}
-
-        out_data: dict[str, pd.Series] = {}
-        for final_name, src_name in zip(final_cols, selected_cols, strict=True):
-            if src_name is None or not str(src_name).strip():
-                out_data[final_name] = pd.Series([""] * len(df), index=df.index, dtype=str)
-                continue
-            src_idx = col_lookup.get(src_name)
-            if src_idx is None:
-                src_idx = norm_lookup.get(normalize_col_label(src_name))
-            if src_idx is None:
-                raise KeyError(
-                    f"A coluna '{src_name}' selecionada para '{fname}' nao existe no arquivo. "
-                    f"Colunas disponiveis: {list(df.columns)}"
-                )
-            out_data[final_name] = df.iloc[:, src_idx].fillna("").astype(str)
-
-        frame = pd.DataFrame(out_data, index=df.index)
-        if include_origin:
-            origin_col = next((c for c in frame.columns if normalize_col_label(c) == "origem"), None)
-            if origin_col is not None:
-                frame[origin_col] = frame[origin_col].replace(r"^\s*$", "", regex=True)
-                frame[origin_col] = frame[origin_col].where(frame[origin_col] != "", fname)
-            else:
-                frame["ORIGEM"] = fname
-        frames.append(frame)
-
+        frames.append(_slice_table_by_plan(fname, df, final_cols, plan.file_bindings[fname], include_origin))
     return pd.concat(frames, ignore_index=True)
 
 

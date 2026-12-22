@@ -9,7 +9,6 @@ from pathlib import Path
 
 import openpyxl
 import pandas as pd
-from support_utils.reconciler import facade as rec
 
 from support_utils.reconciler import (
     CandidateRecord,
@@ -23,6 +22,7 @@ from support_utils.reconciler import (
     TargetRecord,
     create_default_registry,
 )
+from support_utils.reconciler import facade as rec
 
 
 def _sr_style_cfg() -> dict:

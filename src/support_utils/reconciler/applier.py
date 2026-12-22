@@ -141,6 +141,95 @@ class ReviewDecisionApplier:
             )
         return actual
 
+    @staticmethod
+    def _index_approved_decisions(
+        decisions: Sequence[ApprovalDecision],
+    ) -> tuple[dict[str, ApprovalDecision], int, int, int, int]:
+        approved_by_target: dict[str, ApprovalDecision] = {}
+        rejected_count = 0
+        pending_count = 0
+        high_approved = 0
+        manual_approved = 0
+
+        for dec in decisions:
+            if dec.decision == "REJEITAR":
+                rejected_count += 1
+                continue
+            if dec.decision == "PENDENTE":
+                pending_count += 1
+                continue
+            identity = _row_identity(dec.target_key, dec.target_name)
+            if identity in approved_by_target:
+                raise ValueError(
+                    f"Conflito de decisao: existem duas aprovacoes para o registro "
+                    f"'{dec.target_name}' (chave '{dec.target_key}'). "
+                    "Aprove apenas um candidato por registro."
+                )
+            approved_by_target[identity] = dec
+            if dec.source_tier == "ALTA_CONFIANCA":
+                high_approved += 1
+            else:
+                manual_approved += 1
+        return approved_by_target, rejected_count, pending_count, high_approved, manual_approved
+
+    @staticmethod
+    def _build_base_indices(
+        corrected: pd.DataFrame,
+        actual_key_col: str,
+        actual_name_col: str | None,
+    ) -> tuple[dict[str, list[int]], dict[str, list[int]]]:
+        id_to_positions: dict[str, list[int]] = {}
+        name_to_positions: dict[str, list[int]] = {}
+        for pos in range(len(corrected)):
+            k_val = clean_digits(corrected.iloc[pos][actual_key_col])
+            if k_val:
+                id_to_positions.setdefault(k_val, []).append(pos)
+            if actual_name_col is None:
+                continue
+            n_val = normalize_name(corrected.iloc[pos][actual_name_col])
+            if n_val:
+                name_to_positions.setdefault(n_val, []).append(pos)
+        return id_to_positions, name_to_positions
+
+    @staticmethod
+    def _apply_decision_to_row(
+        corrected: pd.DataFrame,
+        row_pos: int,
+        dec: ApprovalDecision,
+        resolved_updates: Sequence[FieldUpdateSpec],
+        timestamp: str,
+    ) -> list[dict[str, Any]]:
+        changes: list[dict[str, Any]] = []
+        for upd in resolved_updates:
+            src_col_norm = normalize_col_label(upd.source_column)
+            src_actual = next(
+                (k for k in dec.candidate_row if normalize_col_label(k) == src_col_norm),
+                None,
+            )
+            if src_actual is None:
+                raise KeyError(
+                    f"Coluna origem '{upd.source_column}' nao existe no registro de reconciliacao."
+                )
+            old_val = corrected.iloc[row_pos][upd.target_column]
+            new_val = dec.candidate_row[src_actual]
+            if str(old_val) == str(new_val):
+                continue
+            corrected.iat[row_pos, int(corrected.columns.get_loc(upd.target_column))] = str(new_val)
+            changes.append(
+                {
+                    "linha_base": row_pos + 2,
+                    "chave": dec.target_key,
+                    "nome": dec.target_name,
+                    "coluna": upd.target_column,
+                    "valor_anterior": str(old_val),
+                    "valor_novo": str(new_val),
+                    "origem_decisao": dec.source_tier,
+                    "regra_match": dec.rule,
+                    "timestamp": timestamp,
+                }
+            )
+        return changes
+
     def apply(
         self,
         base_df: pd.DataFrame,
@@ -165,45 +254,13 @@ class ReviewDecisionApplier:
             for spec in field_updates
         ]
 
-        approved_by_target: dict[str, ApprovalDecision] = {}
-        rejected_count = 0
-        pending_count = 0
-        high_approved = 0
-        manual_approved = 0
-
-        for dec in decisions:
-            if dec.decision == "REJEITAR":
-                rejected_count += 1
-                continue
-            if dec.decision == "PENDENTE":
-                pending_count += 1
-                continue
-
-            identity = _row_identity(dec.target_key, dec.target_name)
-            if identity in approved_by_target:
-                raise ValueError(
-                    f"Conflito de decisao: existem duas aprovacoes para o registro "
-                    f"'{dec.target_name}' (chave '{dec.target_key}'). "
-                    "Aprove apenas um candidato por registro."
-                )
-            approved_by_target[identity] = dec
-            if dec.source_tier == "ALTA_CONFIANCA":
-                high_approved += 1
-            else:
-                manual_approved += 1
-
+        approved_by_target, rejected_count, pending_count, high_approved, manual_approved = (
+            self._index_approved_decisions(decisions)
+        )
         corrected = base_df.copy()
-        id_to_positions: dict[str, list[int]] = {}
-        name_to_positions: dict[str, list[int]] = {}
-
-        for pos in range(len(corrected)):
-            k_val = clean_digits(corrected.iloc[pos][actual_key_col])
-            if k_val:
-                id_to_positions.setdefault(k_val, []).append(pos)
-            if actual_name_col is not None:
-                n_val = normalize_name(corrected.iloc[pos][actual_name_col])
-                if n_val:
-                    name_to_positions.setdefault(n_val, []).append(pos)
+        id_to_positions, name_to_positions = self._build_base_indices(
+            corrected, actual_key_col, actual_name_col
+        )
 
         changelog_rows: list[dict[str, Any]] = []
         not_found: list[str] = []
@@ -218,40 +275,10 @@ class ReviewDecisionApplier:
             if not positions:
                 not_found.append(f"{dec.target_key} / {dec.target_name}")
                 continue
-
-            row_pos = positions[0]
-            changed_this_row = False
-            for upd in resolved_updates:
-                src_col_norm = normalize_col_label(upd.source_column)
-                src_actual = next(
-                    (k for k in dec.candidate_row if normalize_col_label(k) == src_col_norm),
-                    None,
-                )
-                if src_actual is None:
-                    raise KeyError(
-                        f"Coluna origem '{upd.source_column}' nao existe no registro de reconciliacao."
-                    )
-                old_val = corrected.iloc[row_pos][upd.target_column]
-                new_val = dec.candidate_row[src_actual]
-                if str(old_val) == str(new_val):
-                    continue
-                corrected.iat[row_pos, int(corrected.columns.get_loc(upd.target_column))] = str(new_val)
-                changed_this_row = True
-                changelog_rows.append(
-                    {
-                        "linha_base": row_pos + 2,
-                        "chave": dec.target_key,
-                        "nome": dec.target_name,
-                        "coluna": upd.target_column,
-                        "valor_anterior": str(old_val),
-                        "valor_novo": str(new_val),
-                        "origem_decisao": dec.source_tier,
-                        "regra_match": dec.rule,
-                        "timestamp": timestamp,
-                    }
-                )
-            if changed_this_row:
+            changes = self._apply_decision_to_row(corrected, positions[0], dec, resolved_updates, timestamp)
+            if changes:
                 updated_records += 1
+                changelog_rows.extend(changes)
 
         changelog_df = pd.DataFrame(changelog_rows)
         stats: dict[str, Any] = {

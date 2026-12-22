@@ -247,12 +247,72 @@ class PartialNameEmailCorroboratedRule:
     priority = 50
     allow_reference_collision = False
 
+    def _eval_multi_surname(
+        self,
+        full_rec: TargetRecord | CandidateRecord,
+        surnames_in_name: set[str],
+        surnames_in_email: set[str],
+    ) -> MatchEvaluation | None:
+        covered_surnames = surnames_in_name | surnames_in_email
+        new_from_email = surnames_in_email - surnames_in_name
+        has_distinctive_new = any(s not in GENERIC_SURNAMES for s in new_from_email)
+        enough_coverage = (
+            has_distinctive_new or len(new_from_email) >= 2 or covered_surnames == set(full_rec.surnames)
+        )
+        if len(covered_surnames) >= 2 and len(new_from_email) >= 1 and enough_coverage:
+            return MatchEvaluation(
+                rule=self.name,
+                confidence=93.0,
+                tier="ALTA",
+                situacao="IDENTIFICADOR_DIVERGENTE_RECUPERADO",
+                explanation=(
+                    f"Primeiro nome compatível sem conflito e {len(covered_surnames)} sobrenomes "
+                    f"confirmados entre nome e e-mail ({', '.join(sorted(covered_surnames))})."
+                ),
+            )
+        return None
+
+    @staticmethod
+    def _eval_institutional_email(
+        target: TargetRecord,
+        candidate: CandidateRecord,
+        full_rec: TargetRecord | CandidateRecord,
+        surnames_in_email: set[str],
+        ctx: MatchContext,
+    ) -> MatchEvaluation | None:
+        if not surnames_in_email:
+            return None
+        inst_domains = ctx.options.dominios_institucionais
+        inst_email = (
+            candidate.email
+            if is_institutional_domain(candidate.email_domain, inst_domains)
+            else (target.email if is_institutional_domain(target.email_domain, inst_domains) else "")
+        )
+        if not inst_email:
+            return None
+        unique_pair = any(
+            ctx.reference_index.is_unique_first_surname(full_rec.first_token, s)
+            if ctx.reference_index.enabled
+            else s not in GENERIC_SURNAMES
+            for s in surnames_in_email
+        )
+        if not unique_pair:
+            return None
+        return MatchEvaluation(
+            rule="R5_NOME_PARCIAL_EMAIL_INSTITUCIONAL",
+            confidence=92.0,
+            tier="ALTA",
+            situacao="IDENTIFICADOR_DIVERGENTE_RECUPERADO",
+            explanation=(
+                f"Primeiro nome compatível com e-mail institucional ({inst_email}) contendo "
+                f"sobrenome único ({', '.join(sorted(surnames_in_email))})."
+            ),
+        )
+
     def evaluate(
         self, target: TargetRecord, candidate: CandidateRecord, ctx: MatchContext
     ) -> MatchEvaluation | None:
-        if _unverified_divergent_id(target, candidate, ctx):
-            return None
-        if not target.tokens or not candidate.tokens:
+        if _unverified_divergent_id(target, candidate, ctx) or not target.tokens or not candidate.tokens:
             return None
 
         full_rec, short_rec = _split_full_and_short(target, candidate)
@@ -267,58 +327,11 @@ class PartialNameEmailCorroboratedRule:
             s for s in full_rec.surnames if any(token_matches(s, m, 85) for m in short_rec.surnames)
         }
         surnames_in_email = {s for s in full_rec.surnames if len(s) >= 4 and s.lower() in email_alpha}
-        covered_surnames = surnames_in_name | surnames_in_email
-        new_surnames_from_email = surnames_in_email - surnames_in_name
-        has_distinctive_new = any(s not in GENERIC_SURNAMES for s in new_surnames_from_email)
 
-        if (
-            len(covered_surnames) >= 2
-            and len(new_surnames_from_email) >= 1
-            and (
-                has_distinctive_new
-                or len(new_surnames_from_email) >= 2
-                or covered_surnames == set(full_rec.surnames)
-            )
-        ):
-            return MatchEvaluation(
-                rule=self.name,
-                confidence=93.0,
-                tier="ALTA",
-                situacao="IDENTIFICADOR_DIVERGENTE_RECUPERADO",
-                explanation=(
-                    f"Primeiro nome compatível sem conflito e {len(covered_surnames)} sobrenomes "
-                    f"confirmados entre nome e e-mail ({', '.join(sorted(covered_surnames))})."
-                ),
-            )
-
-        inst_domains = ctx.options.dominios_institucionais
-        inst_email = (
-            candidate.email
-            if is_institutional_domain(candidate.email_domain, inst_domains)
-            else (target.email if is_institutional_domain(target.email_domain, inst_domains) else "")
-        )
-        if inst_email and surnames_in_email:
-            unique_pair = any(
-                (
-                    ctx.reference_index.is_unique_first_surname(full_rec.first_token, s)
-                    if ctx.reference_index.enabled
-                    else s not in GENERIC_SURNAMES
-                )
-                for s in surnames_in_email
-            )
-            if unique_pair:
-                return MatchEvaluation(
-                    rule="R5_NOME_PARCIAL_EMAIL_INSTITUCIONAL",
-                    confidence=92.0,
-                    tier="ALTA",
-                    situacao="IDENTIFICADOR_DIVERGENTE_RECUPERADO",
-                    explanation=(
-                        f"Primeiro nome compatível com e-mail institucional ({inst_email}) contendo "
-                        f"sobrenome único ({', '.join(sorted(surnames_in_email))})."
-                    ),
-                )
-
-        return None
+        multi = self._eval_multi_surname(full_rec, surnames_in_name, surnames_in_email)
+        if multi is not None:
+            return multi
+        return self._eval_institutional_email(target, candidate, full_rec, surnames_in_email, ctx)
 
 
 class StrongPartialNameRule:

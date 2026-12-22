@@ -90,6 +90,63 @@ class StyledExcelWriter:
     HEADER_COLOR = "1F4E78"
 
     @classmethod
+    def _write_header_row(
+        cls,
+        ws: Worksheet,
+        headers: Sequence[str],
+        header_fill: PatternFill,
+        header_font: Font,
+        header_highlight_cache: Mapping[str, PatternFill],
+    ) -> None:
+        ws.append(list(headers))
+        for col_idx, col_name in enumerate(headers, start=1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = next(
+                (h_fill for substr, h_fill in header_highlight_cache.items() if substr in col_name),
+                header_fill,
+            )
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    @classmethod
+    def _write_data_row(
+        cls,
+        ws: Worksheet,
+        row_idx: int,
+        headers: Sequence[str],
+        record: Mapping[str, Any],
+        spec: SheetSpec,
+        fill_cache: Mapping[str, PatternFill],
+    ) -> None:
+        row_fill = (
+            fill_cache.get(str(record[spec.status_col]))
+            if spec.status_col and spec.status_col in record
+            else None
+        )
+        for col_idx, col_name in enumerate(headers, start=1):
+            val = record[col_name]
+            cell = ws.cell(row=row_idx, column=col_idx, value=val)
+            if col_name in spec.text_cols and val is not None:
+                cell.value = str(val)
+                cell.number_format = "@"
+            elif col_name in spec.float_cols and isinstance(val, (int, float)):
+                cell.number_format = "0.00"
+            if row_fill is not None:
+                cell.fill = row_fill
+            cell.alignment = Alignment(vertical="center")
+
+    @staticmethod
+    def _auto_fit_columns(ws: Worksheet, headers: Sequence[str], row_count: int) -> None:
+        sample_end = min(row_count + 2, 200)
+        for col_idx, col_name in enumerate(headers, start=1):
+            max_len = len(str(col_name))
+            for row_idx in range(2, sample_end):
+                val = ws.cell(row=row_idx, column=col_idx).value
+                if val is not None:
+                    max_len = max(max_len, len(str(val)))
+            ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 4, 12), 55)
+
+    @classmethod
     def style_worksheet(cls, ws: Worksheet, spec: SheetSpec) -> None:
         header_fill = PatternFill(start_color=cls.HEADER_COLOR, end_color=cls.HEADER_COLOR, fill_type="solid")
         header_font = Font(color="FFFFFF", bold=True)
@@ -110,46 +167,14 @@ class StyledExcelWriter:
             ws.column_dimensions["A"].width = 45
             return
 
-        ws.append(headers)
-        for col_idx, col_name in enumerate(headers, start=1):
-            cell = ws.cell(row=1, column=col_idx)
-            chosen_fill = header_fill
-            for substr, h_fill in header_highlight_cache.items():
-                if substr in col_name:
-                    chosen_fill = h_fill
-                    break
-            cell.fill = chosen_fill
-            cell.font = header_font
-            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-
+        cls._write_header_row(ws, headers, header_fill, header_font, header_highlight_cache)
         records = df.to_dict("records")
         for row_idx, record in enumerate(records, start=2):
-            row_fill = None
-            if spec.status_col and spec.status_col in record:
-                row_fill = fill_cache.get(str(record[spec.status_col]))
-
-            for col_idx, col_name in enumerate(headers, start=1):
-                val = record[col_name]
-                cell = ws.cell(row=row_idx, column=col_idx, value=val)
-                if col_name in spec.text_cols and val is not None:
-                    cell.value = str(val)
-                    cell.number_format = "@"
-                elif col_name in spec.float_cols and isinstance(val, (int, float)):
-                    cell.number_format = "0.00"
-                if row_fill is not None:
-                    cell.fill = row_fill
-                cell.alignment = Alignment(vertical="center")
+            cls._write_data_row(ws, row_idx, headers, record, spec, fill_cache)
 
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(records) + 1}"
-
-        for col_idx, col_name in enumerate(headers, start=1):
-            max_len = len(str(col_name))
-            for row_idx in range(2, min(len(records) + 2, 200)):
-                val = ws.cell(row=row_idx, column=col_idx).value
-                if val is not None:
-                    max_len = max(max_len, len(str(val)))
-            ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 4, 12), 55)
+        cls._auto_fit_columns(ws, headers, len(records))
 
     def write(self, sheets: Sequence[SheetSpec], output_path: Path, **options: Any) -> Path:
         if not sheets:

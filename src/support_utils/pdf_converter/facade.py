@@ -47,6 +47,22 @@ def _options_from_config(cfg: dict[str, Any], args: argparse.Namespace) -> Conve
     )
 
 
+def _log_batch_results(result: BatchConversionResult) -> None:
+    for item in result.files:
+        if not item.success:
+            logger.error("FALHA: %s", item.error)
+            continue
+        logger.info(
+            "OK: '%s' -> %d linha(s) de dados (%d pagina(s)). Saidas: %s",
+            item.pdf_path.name,
+            item.total_rows,
+            item.total_pages,
+            ", ".join(str(p) for p in item.output_files),
+        )
+        for warn in item.warnings:
+            logger.warning("  Aviso: %s", warn)
+
+
 def main(argv: list[str] | None = None) -> int:
     configure_logging()
     parser = argparse.ArgumentParser(description="Converte tabelas de PDFs em planilhas CSV/XLSX.")
@@ -73,12 +89,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg: dict[str, Any] = {}
-    base_dirs = [Path.cwd(), Path(__file__).resolve().parents[3]]
+    repo_root = Path(__file__).resolve().parents[3]
+    base_dirs = [Path.cwd(), repo_root]
     if args.config:
         cfg_path = Path(args.config).resolve()
         try:
             cfg = load_json_config(cfg_path)
-            base_dirs = [cfg_path.parent, Path(__file__).resolve().parents[3], Path.cwd()]
+            base_dirs = [cfg_path.parent, repo_root, Path.cwd()]
         except Exception as exc:
             logger.error("Erro ao carregar configuracao: %s", exc)
             return 1
@@ -93,22 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     raw_out = args.output_dir or str(arq.get("pasta_saida", ""))
     output_dir = resolve_path(raw_out, base_dirs) if raw_out.strip() else None
 
-    options = _options_from_config(cfg, args)
-    result = ConverterFacade().run(input_path, output_dir=output_dir, options=options)
-
-    for item in result.files:
-        if item.success:
-            logger.info(
-                "OK: '%s' -> %d linha(s) de dados (%d pagina(s)). Saidas: %s",
-                item.pdf_path.name,
-                item.total_rows,
-                item.total_pages,
-                ", ".join(str(p) for p in item.output_files),
-            )
-            for warn in item.warnings:
-                logger.warning("  Aviso: %s", warn)
-        else:
-            logger.error("FALHA: %s", item.error)
+    result = ConverterFacade().run(input_path, output_dir=output_dir, options=_options_from_config(cfg, args))
+    _log_batch_results(result)
 
     if args.abrir and result.succeeded > 0:
         first_ok = next(item for item in result.files if item.success and item.output_files)
