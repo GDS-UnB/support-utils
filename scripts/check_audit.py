@@ -8,7 +8,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_REQUIREMENTS_FILE = _REPO_ROOT / "requirements.txt"
+
+AuditMode = Literal["requirements", "environment"]
 
 
 def classify_vulnerabilities(
@@ -55,9 +60,14 @@ def _append_step_summary(fixable: list[dict[str, Any]], unpatched: list[dict[str
         f.write("\n".join(lines) + "\n")
 
 
-def _run_pip_audit(requirements_path: Path) -> dict[str, Any]:
+def _run_pip_audit(mode: AuditMode = "requirements") -> dict[str, Any]:
+    if mode == "requirements":
+        cmd = [sys.executable, "-m", "pip_audit", "-r", str(_REQUIREMENTS_FILE), "--format", "json"]
+    else:
+        cmd = [sys.executable, "-m", "pip_audit", "--format", "json"]
     proc = subprocess.run(
-        [sys.executable, "-m", "pip_audit", "-r", str(requirements_path), "--format", "json"],
+        cmd,
+        cwd=str(_REPO_ROOT),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -106,15 +116,15 @@ def evaluate_audit(payload: dict[str, Any]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Wrapper do pip-audit que diferencia CVEs sem patch.")
-    parser.add_argument("-r", "--requirement", default="requirements.txt", help="Arquivo requirements.txt.")
-    parser.add_argument("--json-file", default="", help="Arquivo JSON de saida do pip-audit (uso em testes).")
+    parser.add_argument(
+        "--mode",
+        choices=("requirements", "environment"),
+        default="requirements",
+        help="Audita 'requirements.txt' do repositorio (padrao) ou o ambiente instalado.",
+    )
     args = parser.parse_args(argv)
-
-    if args.json_file:
-        payload = json.loads(Path(args.json_file).read_text(encoding="utf-8"))
-    else:
-        payload = _run_pip_audit(Path(args.requirement))
-    return evaluate_audit(payload)
+    mode: AuditMode = "requirements" if args.mode == "requirements" else "environment"
+    return evaluate_audit(_run_pip_audit(mode))
 
 
 if __name__ == "__main__":

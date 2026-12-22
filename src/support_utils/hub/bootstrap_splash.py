@@ -10,10 +10,43 @@ import queue
 import sys
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
 
 from support_utils.core.bootstrap import ensure_environment, is_environment_ready
+
+
+def _handle_bootstrap_event(
+    kind: str,
+    payload: object,
+    root: tk.Tk,
+    progress: ttk.Progressbar,
+    status_var: tk.StringVar,
+    status_lbl: tk.Label,
+    detail_text: tk.Text,
+    action_btn: tk.Button,
+    result_code: dict[str, int],
+    show_details: Callable[[], None],
+    restart: Callable[[], None],
+) -> bool:
+    if kind == "progress" and isinstance(payload, tuple):
+        step, total, msg = int(payload[0]), int(payload[1]), str(payload[2])
+        progress.configure(maximum=total, value=step)
+        status_var.set(f"Etapa {step}/{total} — {msg}")
+        return False
+    if kind == "done":
+        result_code["code"] = 0
+        root.destroy()
+        return True
+    if kind == "error":
+        status_lbl.configure(fg="#B91C1C")
+        status_var.set("Nao foi possivel concluir a preparacao.")
+        detail_text.delete("1.0", "end")
+        detail_text.insert("1.0", str(payload))
+        show_details()
+        action_btn.configure(text="Tentar novamente", command=restart)
+    return False
 
 
 def _run_bootstrap_gui(repo_root: Path) -> int:
@@ -83,6 +116,10 @@ def _run_bootstrap_gui(repo_root: Path) -> int:
             root.geometry("520x420")
             detail_visible["shown"] = True
 
+    def ensure_details_visible() -> None:
+        if not detail_visible["shown"]:
+            toggle_details()
+
     btn_row = tk.Frame(frame, bg="#F8FAFC")
     btn_row.pack(fill="x", side="bottom")
 
@@ -92,7 +129,7 @@ def _run_bootstrap_gui(repo_root: Path) -> int:
     action_btn = tk.Button(
         btn_row,
         text="Cancelar",
-        command=lambda: cancel_event.set(),
+        command=cancel_event.set,
         bg="#E2E8F0",
         fg="#0F172A",
         relief="flat",
@@ -116,29 +153,27 @@ def _run_bootstrap_gui(repo_root: Path) -> int:
         cancel_event.clear()
         progress.configure(value=0)
         status_var.set("Iniciando preparacao...")
-        action_btn.configure(text="Cancelar", command=lambda: cancel_event.set())
+        action_btn.configure(text="Cancelar", command=cancel_event.set)
         threading.Thread(target=worker, daemon=True).start()
 
     def poll() -> None:
         try:
             while True:
                 kind, payload = events.get_nowait()
-                if kind == "progress" and isinstance(payload, tuple):
-                    step, total, msg = int(payload[0]), int(payload[1]), str(payload[2])
-                    progress.configure(maximum=total, value=step)
-                    status_var.set(f"Etapa {step}/{total} — {msg}")
-                elif kind == "done":
-                    result_code["code"] = 0
-                    root.destroy()
+                if _handle_bootstrap_event(
+                    kind,
+                    payload,
+                    root,
+                    progress,
+                    status_var,
+                    status_lbl,
+                    detail_text,
+                    action_btn,
+                    result_code,
+                    ensure_details_visible,
+                    start_worker,
+                ):
                     return
-                elif kind == "error":
-                    status_lbl.configure(fg="#B91C1C")
-                    status_var.set("Nao foi possivel concluir a preparacao.")
-                    detail_text.delete("1.0", "end")
-                    detail_text.insert("1.0", str(payload))
-                    if not detail_visible["shown"]:
-                        toggle_details()
-                    action_btn.configure(text="Tentar novamente", command=start_worker)
         except queue.Empty:
             pass
         root.after(80, poll)
