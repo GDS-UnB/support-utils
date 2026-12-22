@@ -1,34 +1,27 @@
 # Arquitetura, Princípios SOLID, Padrões de Projeto e Algoritmos
 
-Este documento descreve a arquitetura interna do `modulo-reconciliacao`, os princípios **SOLID** e padrões **GoF / multi-paradigma** aplicados, e o funcionamento e justificativa técnica de **cada algoritmo** utilizado no motor genérico de reconciliação.
+Este documento descreve a arquitetura interna do pacote `support_utils.reconciler`, os princípios **SOLID** e padrões **GoF / multi-paradigma** aplicados, e o funcionamento e justificativa técnica de **cada algoritmo** utilizado no motor genérico de reconciliação.
 
 ---
 
 ## 1. Visão Geral e Mapa de Módulos
 
-O módulo foi projetado para ser **agnóstico a domínio** — isto é, reconcilia qualquer par de bases tabulares (`base_principal` × `base_candidata`, com `base_referencia_oficial` opcional) através de um pacote coeso ([reconciliador/](reconciliador/__init__.py)) e uma fachada CLI ([reconciliar.py](reconciliar.py)):
+O módulo foi projetado para ser **agnóstico a domínio** — isto é, reconcilia qualquer par de bases tabulares (`base_principal` × `base_candidata`, com `base_referencia_oficial` opcional) através de um pacote coeso ([`src/support_utils/reconciler/`](../../src/support_utils/reconciler/__init__.py)) e uma fachada CLI ([`facade.py`](../../src/support_utils/reconciler/facade.py)):
 
 ```
-modulo-reconciliacao/
-├── executar_reconciliacao.bat          # Launcher amigável para usuários não técnicos
-├── config_reconciliacao.json           # Configuração principal
-├── exemplos_config/                    # Receitas prontas para múltiplos casos de uso
-│   ├── config_sr_notas_app.json
-│   └── config_letramento_presenca.json
-├── reconciliar.py                      # Entry point CLI + ReconciliationFacade
-├── README.md                           # Manual prático do usuário
-├── ARQUITETURA_E_ALGORITMOS.md         # Esta documentação técnica
-├── test_reconciliador.py               # Testes unitários, multi-cenário e OCP/DIP
-└── reconciliador/
-    ├── __init__.py                     # API pública do pacote
-    ├── models.py                       # Value Objects imutáveis (TargetRecord, CandidateRecord, etc.)
-    ├── normalizers.py                  # Funções puras de texto, dígitos, bigramas e distância
-    ├── readers.py                      # Leitores tabulares (Strategy + Factory) e config
-    ├── rules.py                        # Regras R0–R9 (Strategy + Chain + Registry OCP)
-    ├── engine.py                       # CandidateBlocker + Motor em duas passadas (DIP)
-    ├── exporters.py                    # Exportadores Excel/JSON (Strategy + Factory)
-    └── interactive.py                  # Assistente gráfico/terminal isolado (SRP)
+src/support_utils/reconciler/
+├── __init__.py       # API pública do pacote
+├── facade.py         # Entry point CLI (`python -m support_utils reconciliar`) + ReconciliationFacade
+├── models.py         # Value Objects imutáveis (TargetRecord, CandidateRecord, etc.)
+├── normalizers.py    # Funções puras de texto, dígitos, bigramas, distância e StringSimilarityBackend
+├── readers.py        # Leitores tabulares (via support_utils.core.io) e migração de config
+├── rules.py          # Regras R0–R9 (Strategy + Chain + Registry OCP)
+├── engine.py         # CandidateBlocker + Motor em duas passadas (DIP)
+├── applier.py        # ReviewDecisionApplier (aplicação de aprovações sobre tabela base)
+└── exporters.py      # Exportadores Excel/JSON (reutilizando StyledExcelWriter)
 ```
+
+> Configs e exemplos ficam em `configs/reconciler/`, testes em `tests/test_reconciler.py`, e o fluxo interativo gráfico foi unificado no Hub (`executar_suporte.bat` / `.sh`).
 
 ### Fluxo de dados (Pipeline)
 
@@ -60,20 +53,20 @@ flowchart TD
 
 ### S — Single Responsibility Principle (Responsabilidade Única)
 Cada submódulo possui uma única razão para mudar:
-- [models.py](reconciliador/models.py): apenas Value Objects imutáveis e consultas de índice.
-- [normalizers.py](reconciliador/normalizers.py): apenas transformações puras sem I/O ou estado.
-- [readers.py](reconciliador/readers.py): apenas leitura tabular, resolução de caminhos, aliases e migração de config.
-- [rules.py](reconciliador/rules.py): apenas regras `R0`–`R9` e busca em inativos.
-- [engine.py](reconciliador/engine.py): apenas indexação (`CandidateBlocker`), execução em duas passadas e consolidação.
-- [exporters.py](reconciliador/exporters.py): apenas formatação e escrita em `.xlsx` / `.json`.
-- [interactive.py](reconciliador/interactive.py): apenas interface guiada `tkinter`/terminal.
+- [models.py](../../src/support_utils/reconciler/models.py): apenas Value Objects imutáveis e consultas de índice.
+- [normalizers.py](../../src/support_utils/reconciler/normalizers.py): apenas transformações puras sem I/O ou estado.
+- [readers.py](../../src/support_utils/reconciler/readers.py): apenas leitura tabular, resolução de caminhos, aliases e migração de config.
+- [rules.py](../../src/support_utils/reconciler/rules.py): apenas regras `R0`–`R9` e busca em inativos.
+- [engine.py](../../src/support_utils/reconciler/engine.py): apenas indexação (`CandidateBlocker`), execução em duas passadas e consolidação.
+- [applier.py](../../src/support_utils/reconciler/applier.py): apenas aplicação auditada de aprovações sobre uma tabela base.
+- [exporters.py](../../src/support_utils/reconciler/exporters.py): apenas formatação e escrita em `.xlsx` / `.json` (delegando estilos para `support_utils.core.io`).
 
 ### O — Open/Closed Principle (Aberto para Extensão, Fechado para Modificação)
 Novos comportamentos são plugados por composição e registro, sem alterar `engine.py` ou `ReconciliationFacade`:
 - **Novas Regras (`RuleRegistry` + `MatchRule`):**
 
 ```python
-from reconciliador import (
+from support_utils.reconciler import (
     CandidateRecord,
     MatchContext,
     MatchEvaluation,
