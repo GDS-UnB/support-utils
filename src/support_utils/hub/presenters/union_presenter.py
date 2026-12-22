@@ -6,6 +6,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 
@@ -185,7 +186,9 @@ class UnionPresenter:
         validations: tuple[ValidationRuleSpec, ...] = ()
         if validation_preset and validation_column:
             validations = (ValidationRuleSpec(column=validation_column, preset=validation_preset),)
-        dedup_mode = "manter_primeiro" if (remove_duplicates and dedup_column) else "nenhuma"
+        dedup_mode: Literal["nenhuma", "manter_primeiro", "manter_ultimo"] = (
+            "manter_primeiro" if (remove_duplicates and dedup_column) else "nenhuma"
+        )
         dedup_keys = (dedup_column,) if (remove_duplicates and dedup_column) else ()
         opts = UnificationOptions(
             include_origin=include_origin,

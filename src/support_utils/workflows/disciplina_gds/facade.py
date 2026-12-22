@@ -50,7 +50,8 @@ class DisciplinaClosingFacade:
     def preview_closing(self, df: pd.DataFrame, options: ClosingOptions) -> ClosingPreview:
         """Avalia todos os registros sem modificar a planilha, destacando candidatos ao arredondamento."""
         grade_col = _find_col(df, options.grade_column, required=True)
-        assert grade_col is not None
+        if grade_col is None:
+            raise KeyError(f"Coluna '{options.grade_column}' nao encontrada na planilha.")
         freq_col = _find_col(df, options.frequency_column, required=False)
         mention_col = _find_col(df, options.mention_column, required=False)
         id_col = _find_col(df, options.id_column, required=False)
@@ -128,7 +129,8 @@ class DisciplinaClosingFacade:
         grading = self._grading_policy or UnbGradingPolicy(min_frequency=options.min_frequency)
 
         grade_col = _find_col(df, options.grade_column, required=True)
-        assert grade_col is not None
+        if grade_col is None:
+            raise KeyError(f"Coluna '{options.grade_column}' nao encontrada na planilha.")
         mention_col = _find_col(df, options.mention_column, required=False) or options.mention_column
 
         final_df = df.copy()

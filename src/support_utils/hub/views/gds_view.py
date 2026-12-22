@@ -4,73 +4,48 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from tkinter import filedialog
 from typing import Any
 
 import customtkinter as ctk
 import pandas as pd
 
-from support_utils.core.os_utils import open_path_cross_platform
-from support_utils.hub.components import ErrorCard, HelpDialog, PreviewTable
-from support_utils.hub.presenters import FriendlyError, GdsPresenter, translate_exception
+from support_utils.hub.components import PreviewTable
+from support_utils.hub.presenters import GdsPresenter, translate_exception
 from support_utils.hub.theme import FONTS, PALETTE, SPACING
+from support_utils.hub.views.base_view import BaseModuleView
 from support_utils.workflows.disciplina_gds import ClosingOptions, parse_decimal
 
 
-class GdsView(ctk.CTkScrollableFrame):
+class GdsView(BaseModuleView):
     """Ferramenta autonoma para fechamento de notas GDS/UnB com alerta preventivo >10 e previa."""
 
     def __init__(self, master: Any) -> None:
-        super().__init__(master, fg_color=PALETTE["bg"])
+        super().__init__(master)
         self._presenter = GdsPresenter()
-        self._error_widget: ErrorCard | None = None
-        self._last_output = ""
         self._excluded: set[int] = set()
         self._last_options: ClosingOptions | None = None
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=SPACING["page_pad"], pady=(SPACING["page_pad"], 4))
-        ctk.CTkLabel(
-            header,
-            text="Disciplina GDS — Notas, Mencoes UnB e Arredondamento",
-            font=FONTS["title"],
-            text_color=PALETTE["text"],
-        ).pack(side="left")
-        ctk.CTkButton(
-            header,
-            text="? Ajuda",
-            width=84,
-            command=self._show_help,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-        ).pack(side="right")
-
-        ctk.CTkLabel(
-            self,
-            text="Funciona sozinho em qualquer planilha de notas. Aplica mencoes UnB e arredonda apenas quando mudar de mencao (freq >= 75%).",
-            font=FONTS["subtitle"],
-            text_color=PALETTE["text_muted"],
-            anchor="w",
-        ).pack(fill="x", padx=SPACING["page_pad"], pady=(0, 14))
-
-        card = ctk.CTkFrame(
-            self,
-            fg_color=PALETTE["surface"],
-            border_color=PALETTE["border"],
-            border_width=1,
-            corner_radius=12,
+        self.build_header(
+            title="Disciplina GDS — Notas, Mencoes UnB e Arredondamento",
+            subtitle="Funciona sozinho em qualquer planilha de notas. Aplica mencoes UnB e arredonda apenas quando mudar de mencao (freq >= 75%).",
+            help_title="Fechamento de Notas GDS (UnB)",
+            help_text=(
+                "• Escala oficial UnB: SS >= 9.0 | MS >= 7.0 | MM >= 5.0 | MI >= 3.0 | II >= 0.1 | SR = 0.0 (ou freq < 75%).\n"
+                "• Arredondamento condicional: aplica ate X decimos (padrao 0.1) em todas as fronteiras de mudanca de mencao "
+                "(2.9->3.0, 4.9->5.0, 6.9->7.0, 8.9->9.0), bloqueando SR por falta.\n"
+                "• Se suas notas vierem de 0 a 100, selecione 'converter_0_100_para_0_10'.\n"
+                "• O arquivo final sempre inclui a aba 'Auditoria_Fechamento'."
+            ),
         )
-        card.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
 
+        card = self.create_card()
         self._file_var = ctk.StringVar()
-        ctk.CTkLabel(card, text="1. Planilha de notas (.csv / .xlsx)", font=FONTS["body_bold"]).pack(
-            anchor="w", padx=16, pady=(12, 4)
+        self.add_file_picker_row(
+            card,
+            "1. Planilha de notas (.csv / .xlsx)",
+            self._file_var,
+            on_picked=self._on_file_picked,
         )
-        frow = ctk.CTkFrame(card, fg_color="transparent")
-        frow.pack(fill="x", padx=16, pady=(0, 8))
-        ctk.CTkEntry(frow, textvariable=self._file_var).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(frow, text="Escolher", width=100, command=self._pick_file).pack(side="left")
 
         self._scale_alert = ctk.CTkLabel(
             card,
@@ -79,7 +54,7 @@ class GdsView(ctk.CTkScrollableFrame):
             text_color=PALETTE["warning_fg"],
             anchor="w",
         )
-        self._scale_alert.pack(fill="x", padx=16, pady=(0, 6))
+        self._scale_alert.pack(fill="x", padx=16, pady=(6, 6))
 
         opts1 = ctk.CTkFrame(card, fg_color="transparent")
         opts1.pack(fill="x", padx=16, pady=(0, 8))
@@ -138,44 +113,21 @@ class GdsView(ctk.CTkScrollableFrame):
         self._preview_table = PreviewTable(self, height=7)
         self._preview_table.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
 
-        self._error_slot = ctk.CTkFrame(self, fg_color="transparent")
-        self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8))
+        self.build_error_slot()
+        self.build_action_bar(
+            run_text="Gerar Planilha Final de Fechamento",
+            on_run=self._export,
+            open_text="Abrir planilha final",
+            run_width=240,
+            open_width=165,
+            run_initially_disabled=False,
+            with_status_label=True,
+            with_progress=False,
+        )
 
-        footer = ctk.CTkFrame(self, fg_color="transparent")
-        footer.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 20))
-        ctk.CTkButton(
-            footer,
-            text="Gerar Planilha Final de Fechamento",
-            command=self._export,
-            fg_color=PALETTE["primary"],
-            hover_color=PALETTE["primary_hover"],
-            width=240,
-        ).pack(side="right")
-        self._open_btn = ctk.CTkButton(
-            footer,
-            text="Abrir planilha final",
-            command=lambda: open_path_cross_platform(Path(self._last_output)) if self._last_output else None,
-            fg_color=PALETTE["success_fg"],
-            hover_color="#14532D",
-            state="disabled",
-            width=165,
-        )
-        self._open_btn.pack(side="right", padx=(0, 10))
-        self._status_lbl = ctk.CTkLabel(
-            footer, text="", font=FONTS["small"], text_color=PALETTE["success_fg"]
-        )
-        self._status_lbl.pack(side="left")
-
-    def _pick_file(self) -> None:
-        chosen = filedialog.askopenfilename(
-            title="Selecione a planilha de notas",
-            filetypes=[("Planilhas CSV/Excel", "*.csv *.xlsx *.xlsm")],
-        )
-        if not chosen:
-            return
+    def _on_file_picked(self, chosen: str) -> None:
         try:
-            self._clear_error()
-            self._file_var.set(chosen)
+            self.clear_error()
             cols = self._presenter.load_file(Path(chosen))
             self._grade_cb.configure(values=cols)
             self._freq_cb.configure(values=cols)
@@ -183,11 +135,11 @@ class GdsView(ctk.CTkScrollableFrame):
             self._excluded.clear()
             self._run_preview()
         except Exception as exc:
-            self._show_error(translate_exception(exc))
+            self.show_error(translate_exception(exc))
 
     def _run_preview(self) -> None:
         try:
-            self._clear_error()
+            self.clear_error()
             opts = ClosingOptions(
                 grade_column=self._grade_col_var.get(),
                 frequency_column=self._freq_col_var.get(),
@@ -231,47 +183,30 @@ class GdsView(ctk.CTkScrollableFrame):
                 text=f"{len(preview.rounding_candidates)} aluno(s) elegivel(is) para mudar de mencao."
             )
         except Exception as exc:
-            self._show_error(translate_exception(exc))
+            self.show_error(translate_exception(exc))
 
     def _export(self) -> None:
         try:
-            self._clear_error()
+            self.clear_error()
             if self._presenter.file_path is None:
                 raise ValueError("Selecione uma planilha de notas antes de exportar.")
             if self._last_options is None:
                 self._run_preview()
-            assert self._last_options is not None
+            options = self._last_options
+            if options is None:
+                raise ValueError("Execute a previa antes de exportar.")
             out_path = self._presenter.file_path.with_name(
                 f"{self._presenter.file_path.stem}_FINAL_FECHAMENTO.xlsx"
             )
             result, saved = self._presenter.apply_and_export(
-                self._last_options, out_path, excluded_row_indices=self._excluded
+                options, out_path, excluded_row_indices=self._excluded
             )
             self._last_output = str(saved)
-            self._open_btn.configure(state="normal")
-            self._status_lbl.configure(
-                text=f"Salvo! {result.stats['arredondamentos_aplicados']} arredondamento(s) aplicado(s)."
-            )
+            if self._open_btn is not None:
+                self._open_btn.configure(state="normal")
+            if self._status_lbl is not None:
+                self._status_lbl.configure(
+                    text=f"Salvo! {result.stats['arredondamentos_aplicados']} arredondamento(s) aplicado(s)."
+                )
         except Exception as exc:
-            self._show_error(translate_exception(exc))
-
-    def _clear_error(self) -> None:
-        if self._error_widget is not None:
-            self._error_widget.destroy()
-            self._error_widget = None
-
-    def _show_error(self, err: FriendlyError) -> None:
-        self._clear_error()
-        self._error_widget = ErrorCard(self._error_slot, err, on_dismiss=self._clear_error)
-        self._error_widget.pack(fill="x")
-
-    def _show_help(self) -> None:
-        HelpDialog(
-            self,
-            "Fechamento de Notas GDS (UnB)",
-            "• Escala oficial UnB: SS >= 9.0 | MS >= 7.0 | MM >= 5.0 | MI >= 3.0 | II >= 0.1 | SR = 0.0 (ou freq < 75%).\n"
-            "• Arredondamento condicional: aplica ate X decimos (padrao 0.1) em todas as fronteiras de mudanca de mencao "
-            "(2.9->3.0, 4.9->5.0, 6.9->7.0, 8.9->9.0), bloqueando SR por falta.\n"
-            "• Se suas notas vierem de 0 a 100, selecione 'converter_0_100_para_0_10'.\n"
-            "• O arquivo final sempre inclui a aba 'Auditoria_Fechamento'.",
-        )
+            self.show_error(translate_exception(exc))

@@ -3,75 +3,58 @@
 from __future__ import annotations
 
 from pathlib import Path
-from tkinter import filedialog
 from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.core.os_utils import open_path_cross_platform
-from support_utils.hub.components import ErrorCard, HelpDialog
 from support_utils.hub.presenters import ApprovalPresenter, FriendlyError, translate_exception
 from support_utils.hub.theme import FONTS, PALETTE, SPACING
+from support_utils.hub.views.base_view import BaseModuleView
 from support_utils.reconciler import FieldUpdateSpec
 
 
-class ApprovalView(ctk.CTkScrollableFrame):
+class ApprovalView(BaseModuleView):
     """Recebe tabela base + relatorio de reconciliacao e gera versao final corrigida."""
 
     def __init__(self, master: Any) -> None:
-        super().__init__(master, fg_color=PALETTE["bg"])
+        super().__init__(master)
         self._presenter = ApprovalPresenter()
-        self._error_widget: ErrorCard | None = None
-        self._last_output = ""
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=SPACING["page_pad"], pady=(SPACING["page_pad"], 4))
-        ctk.CTkLabel(
-            header, text="Aprovar e Gerar Base Corrigida", font=FONTS["title"], text_color=PALETTE["text"]
-        ).pack(side="left")
-        ctk.CTkButton(
-            header,
-            text="? Ajuda",
-            width=84,
-            command=self._show_help,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-        ).pack(side="right")
-
-        ctk.CTkLabel(
-            self,
-            text="Aprove em lote os casos de alta confianca, decida os ambiguos e gere a planilha pronta para envio.",
-            font=FONTS["subtitle"],
-            text_color=PALETTE["text_muted"],
-            anchor="w",
-        ).pack(fill="x", padx=SPACING["page_pad"], pady=(0, 14))
-
-        # Carregamento
-        card = ctk.CTkFrame(
-            self,
-            fg_color=PALETTE["surface"],
-            border_color=PALETTE["border"],
-            border_width=1,
-            corner_radius=12,
+        self.build_header(
+            title="Aprovar e Gerar Base Corrigida",
+            subtitle="Aprove em lote os casos de alta confianca, decida os ambiguos e gere a planilha pronta para envio.",
+            help_title="Aprovar e Gerar Base Corrigida",
+            help_text=(
+                "1. Carregue a Tabela Base (ex: planilha de notas do semestre).\n"
+                "2. Carregue o relatorio Excel gerado pelo Reconciliador.\n"
+                "3. Escolha a coluna chave e qual coluna sera atualizada.\n"
+                "4. Revise as aprovacoes e clique em 'Gerar Planilha Final Corrigida'.\n\n"
+                "Uma aba 'Auditoria_Alteracoes' registra exatamente o que mudou em cada linha."
+            ),
         )
-        card.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
 
+        card = self.create_card()
         self._base_var = ctk.StringVar()
         self._reconc_var = ctk.StringVar()
         self._key_col_var = ctk.StringVar()
         self._target_col_var = ctk.StringVar()
         self._source_col_var = ctk.StringVar()
 
-        self._pick_row(
-            card, "1. Tabela Base (sera usada como molde sem ser alterada)", self._base_var, self._load_base
+        self.add_file_picker_row(
+            card,
+            "1. Tabela Base (sera usada como molde sem ser alterada)",
+            self._base_var,
+            on_picked=self._load_base,
         )
-        self._pick_row(
-            card, "2. Relatorio Excel da reconciliacao (.xlsx)", self._reconc_var, self._load_reconc
+        self.add_file_picker_row(
+            card,
+            "2. Relatorio Excel da reconciliacao (.xlsx)",
+            self._reconc_var,
+            on_picked=self._load_reconc,
         )
 
         map_row = ctk.CTkFrame(card, fg_color="transparent")
-        map_row.pack(fill="x", padx=16, pady=(8, 14))
+        map_row.pack(fill="x", padx=16, pady=(12, 14))
         ctk.CTkLabel(map_row, text="Chave na base:", font=FONTS["small"]).pack(side="left", padx=(0, 4))
         self._key_cb = ctk.CTkComboBox(map_row, variable=self._key_col_var, values=[], width=130)
         self._key_cb.pack(side="left", padx=(0, 14))
@@ -84,7 +67,6 @@ class ApprovalView(ctk.CTkScrollableFrame):
         self._src_cb = ctk.CTkComboBox(map_row, variable=self._source_col_var, values=[], width=155)
         self._src_cb.pack(side="left")
 
-        # Barra de controle + resumo
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 6))
         self._counts_lbl = ctk.CTkLabel(
@@ -112,43 +94,18 @@ class ApprovalView(ctk.CTkScrollableFrame):
             command=self._approve_all_high,
         ).pack(side="right")
 
-        self._list_frame = ctk.CTkFrame(
-            self,
-            fg_color=PALETTE["surface"],
-            border_color=PALETTE["border"],
-            border_width=1,
-            corner_radius=12,
+        self._list_frame = self.create_card()
+        self.build_error_slot()
+        self.build_action_bar(
+            run_text="Gerar Planilha Final Corrigida",
+            on_run=self._export,
+            open_text="Abrir planilha gerada",
+            run_width=220,
+            open_width=170,
+            run_initially_disabled=False,
+            with_status_label=True,
+            with_progress=False,
         )
-        self._list_frame.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
-
-        self._error_slot = ctk.CTkFrame(self, fg_color="transparent")
-        self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8))
-
-        footer = ctk.CTkFrame(self, fg_color="transparent")
-        footer.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 20))
-        self._export_btn = ctk.CTkButton(
-            footer,
-            text="Gerar Planilha Final Corrigida",
-            command=self._export,
-            fg_color=PALETTE["primary"],
-            hover_color=PALETTE["primary_hover"],
-            width=220,
-        )
-        self._export_btn.pack(side="right")
-        self._open_btn = ctk.CTkButton(
-            footer,
-            text="Abrir planilha gerada",
-            command=lambda: open_path_cross_platform(Path(self._last_output)) if self._last_output else None,
-            fg_color=PALETTE["success_fg"],
-            hover_color="#14532D",
-            state="disabled",
-            width=170,
-        )
-        self._open_btn.pack(side="right", padx=(0, 10))
-        self._status_lbl = ctk.CTkLabel(
-            footer, text="", font=FONTS["small"], text_color=PALETTE["success_fg"]
-        )
-        self._status_lbl.pack(side="left")
 
     def prefill_paths(self, base_path: str, reconc_path: str) -> None:
         if base_path and Path(base_path).exists():
@@ -158,33 +115,9 @@ class ApprovalView(ctk.CTkScrollableFrame):
             self._reconc_var.set(reconc_path)
             self._load_reconc(reconc_path)
 
-    def _pick_row(self, parent: Any, label: str, var: ctk.StringVar, on_load: Any) -> None:
-        ctk.CTkLabel(parent, text=label, font=FONTS["body_bold"]).pack(anchor="w", padx=16, pady=(10, 4))
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=16)
-        ctk.CTkEntry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=(0, 8))
-
-        def _pick() -> None:
-            chosen = filedialog.askopenfilename(
-                title=label, filetypes=[("Planilhas CSV/Excel", "*.csv *.xlsx *.xlsm")]
-            )
-            if chosen:
-                var.set(chosen)
-                on_load(chosen)
-
-        ctk.CTkButton(
-            row,
-            text="Escolher",
-            width=100,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-            command=_pick,
-        ).pack(side="left")
-
     def _load_base(self, path_str: str) -> None:
         try:
-            self._clear_error()
+            self.clear_error()
             cols = self._presenter.load_base(Path(path_str))
             self._key_cb.configure(values=cols)
             self._tgt_cb.configure(values=cols)
@@ -193,11 +126,11 @@ class ApprovalView(ctk.CTkScrollableFrame):
             if len(cols) > 1 and not self._target_col_var.get():
                 self._target_col_var.set(cols[-1])
         except Exception as exc:
-            self._show_error(translate_exception(exc))
+            self.show_error(translate_exception(exc))
 
     def _load_reconc(self, path_str: str) -> None:
         try:
-            self._clear_error()
+            self.clear_error()
             self._presenter.load_reconciliation(Path(path_str), approve_high_confidence=True)
             src_cols = self._presenter.available_source_columns()
             self._src_cb.configure(values=src_cols)
@@ -205,7 +138,7 @@ class ApprovalView(ctk.CTkScrollableFrame):
                 self._source_col_var.set(src_cols[0])
             self._render_decisions()
         except Exception as exc:
-            self._show_error(translate_exception(exc))
+            self.show_error(translate_exception(exc))
 
     def _render_decisions(self) -> None:
         for child in self._list_frame.winfo_children():
@@ -261,10 +194,10 @@ class ApprovalView(ctk.CTkScrollableFrame):
             ).pack(pady=6)
 
     def _set_decision(self, index: int, value: Any) -> None:
-        self._clear_error()
+        self.clear_error()
         err_msg = self._presenter.set_decision(index, value)
         if err_msg:
-            self._show_error(
+            self.show_error(
                 FriendlyError(
                     what_happened=err_msg,
                     how_to_fix="Cada registro da base pode receber apenas um candidato aprovado.",
@@ -282,12 +215,12 @@ class ApprovalView(ctk.CTkScrollableFrame):
             self._render_decisions()
 
     def _export(self) -> None:
-        self._clear_error()
+        self.clear_error()
         try:
-            assert self._presenter.base_path is not None
-            default_out = self._presenter.base_path.with_name(
-                f"{self._presenter.base_path.stem}_CORRIGIDA.xlsx"
-            )
+            base_path = self._presenter.base_path
+            if base_path is None:
+                raise ValueError("Carregue a tabela base antes de exportar.")
+            default_out = base_path.with_name(f"{base_path.stem}_CORRIGIDA.xlsx")
             updates = [
                 FieldUpdateSpec(
                     target_column=self._target_col_var.get(),
@@ -300,30 +233,11 @@ class ApprovalView(ctk.CTkScrollableFrame):
                 output_path=default_out,
             )
             self._last_output = str(saved)
-            self._open_btn.configure(state="normal")
-            self._status_lbl.configure(
-                text=f"Salvo! {result.stats['registros_atualizados']} registro(s) atualizado(s)."
-            )
+            if self._open_btn is not None:
+                self._open_btn.configure(state="normal")
+            if self._status_lbl is not None:
+                self._status_lbl.configure(
+                    text=f"Salvo! {result.stats['registros_atualizados']} registro(s) atualizado(s)."
+                )
         except Exception as exc:
-            self._show_error(translate_exception(exc))
-
-    def _clear_error(self) -> None:
-        if self._error_widget is not None:
-            self._error_widget.destroy()
-            self._error_widget = None
-
-    def _show_error(self, err: FriendlyError) -> None:
-        self._clear_error()
-        self._error_widget = ErrorCard(self._error_slot, err, on_dismiss=self._clear_error)
-        self._error_widget.pack(fill="x")
-
-    def _show_help(self) -> None:
-        HelpDialog(
-            self,
-            "Aprovar e Gerar Base Corrigida",
-            "1. Carregue a Tabela Base (ex: planilha de notas do semestre).\n"
-            "2. Carregue o relatorio Excel gerado pelo Reconciliador.\n"
-            "3. Escolha a coluna chave e qual coluna sera atualizada.\n"
-            "4. Revise as aprovacoes e clique em 'Gerar Planilha Final Corrigida'.\n\n"
-            "Uma aba 'Auditoria_Alteracoes' registra exatamente o que mudou em cada linha.",
-        )
+            self.show_error(translate_exception(exc))

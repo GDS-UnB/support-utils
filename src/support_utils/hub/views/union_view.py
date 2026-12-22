@@ -8,59 +8,44 @@ from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.core.os_utils import open_path_cross_platform
-from support_utils.hub.components import ErrorCard, HelpDialog, PreviewTable, ProgressPanel
-from support_utils.hub.presenters import FriendlyError, TaskRunner, UnionPresenter
-from support_utils.hub.theme import FONTS, PALETTE, SPACING
+from support_utils.hub.components import PreviewTable
+from support_utils.hub.presenters import FriendlyError, UnionPresenter
+from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.views.base_view import BaseModuleView
 
 
-class UnionView(ctk.CTkScrollableFrame):
+class UnionView(BaseModuleView):
     """Permite escolher multiplas tabelas, alinhar colunas por ordem e definir nomes finais."""
 
     BLANK_LABEL = "[Em branco]"
 
     def __init__(self, master: Any) -> None:
-        super().__init__(master, fg_color=PALETTE["bg"])
+        super().__init__(master)
         self._presenter = UnionPresenter()
-        self._runner = TaskRunner()
-        self._error_widget: ErrorCard | None = None
-        self._last_output_dir = ""
         self._preset_labels = self._presenter.available_presets()
         self._label_to_preset = {lbl: key for key, lbl in self._preset_labels.items()}
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=SPACING["page_pad"], pady=(SPACING["page_pad"], 4))
-        ctk.CTkLabel(
-            header,
-            text="Juntar Planilhas (UNION estilo PowerBI)",
-            font=FONTS["title"],
-            text_color=PALETTE["text"],
-        ).pack(side="left")
-        ctk.CTkButton(
-            header,
-            text="? Ajuda",
-            width=84,
-            command=self._show_help,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-        ).pack(side="right")
-
-        ctk.CTkLabel(
-            self,
-            text="Empilhe varias tabelas (1a coluna com 1a, 2a com 2a) e escolha o nome final de cada coluna.",
-            font=FONTS["subtitle"],
-            text_color=PALETTE["text_muted"],
-            anchor="w",
-        ).pack(fill="x", padx=SPACING["page_pad"], pady=(0, 14))
+        self.build_header(
+            title="Juntar Planilhas (UNION estilo PowerBI)",
+            subtitle="Empilhe varias tabelas (1a coluna com 1a, 2a com 2a) e escolha o nome final de cada coluna.",
+            help_title="Juntar Planilhas (UNION estilo PowerBI)",
+            help_text=(
+                "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados.\n"
+                "2. Na grade, cada linha (#1, #2...) representa uma coluna final do arquivo unido.\n"
+                "   • A unificacao ocorre pela ordem: 1a coluna com 1a, 2a com 2a.\n"
+                "   • Em 'Nome final', escolha um dos nomes existentes ou digite um nome novo.\n"
+                "   • Se algum arquivo nao tiver determinada coluna, selecione '[Em branco]'.\n"
+                "3. Clique em 'Unificar planilhas'. O arquivo sera salvo sem alterar os originais."
+            ),
+        )
 
         # Passo 1: Selecao de arquivos
-        step1 = self._card()
+        step1 = self.create_card()
         ctk.CTkLabel(
             step1, text="Passo 1 — Selecione as planilhas (.csv / .xlsx)", font=FONTS["body_bold"]
         ).pack(anchor="w", padx=16, pady=(12, 6))
         s1_btns = ctk.CTkFrame(step1, fg_color="transparent")
-        s1_btns.pack(fill="x", padx=16, pady=(0, 8))
+        s1_btns.pack(fill="x", padx=16, pady=(0, 10))
         ctk.CTkButton(s1_btns, text="Escolher arquivos", command=self._pick_files, width=140).pack(
             side="left", padx=(0, 8)
         )
@@ -79,7 +64,7 @@ class UnionView(ctk.CTkScrollableFrame):
         self._files_summary_lbl.pack(side="left", padx=8)
 
         # Passo 2: Grade de alinhamento posicional
-        step2 = self._card()
+        step2 = self.create_card()
         s2_head = ctk.CTkFrame(step2, fg_color="transparent")
         s2_head.pack(fill="x", padx=16, pady=(12, 6))
         ctk.CTkLabel(
@@ -129,29 +114,18 @@ class UnionView(ctk.CTkScrollableFrame):
         self._preview.pack(fill="x", padx=16, pady=(0, 12))
 
         # Passo 3: Conferencia opcional e saida
-        step3 = self._card()
-        ctk.CTkLabel(step3, text="Passo 3 — Saida e conferencias opcionais", font=FONTS["body_bold"]).pack(
-            anchor="w", padx=16, pady=(12, 6)
-        )
-        out_row = ctk.CTkFrame(step3, fg_color="transparent")
-        out_row.pack(fill="x", padx=16, pady=(0, 8))
+        step3 = self.create_card()
         self._out_var = ctk.StringVar()
         self._out_var.trace_add("write", lambda *_: self._refresh_run_button())
-        ctk.CTkEntry(
-            out_row, textvariable=self._out_var, placeholder_text="Pasta onde salvar o arquivo..."
-        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(
-            out_row,
-            text="Escolher pasta",
-            width=120,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-            command=self._pick_out_dir,
-        ).pack(side="left")
+        self.add_dir_picker_row(
+            step3,
+            "Passo 3 — Saida e conferencias opcionais",
+            self._out_var,
+            placeholder="Pasta onde salvar o arquivo...",
+        )
 
         opt_row = ctk.CTkFrame(step3, fg_color="transparent")
-        opt_row.pack(fill="x", padx=16, pady=(0, 12))
+        opt_row.pack(fill="x", padx=16, pady=(10, 12))
         self._format_var = ctk.StringVar(value="xlsx")
         ctk.CTkLabel(opt_row, text="Formato:", font=FONTS["small"]).pack(side="left", padx=(0, 6))
         ctk.CTkComboBox(
@@ -174,45 +148,12 @@ class UnionView(ctk.CTkScrollableFrame):
         self._val_col_combo = ctk.CTkComboBox(opt_row, variable=self._val_col_var, values=[], width=140)
         self._val_col_combo.pack(side="left")
 
-        action_row = ctk.CTkFrame(self, fg_color="transparent")
-        action_row.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 10))
-        self._run_btn = ctk.CTkButton(
-            action_row,
-            text="Unificar planilhas",
-            command=self._execute,
-            fg_color=PALETTE["primary"],
-            hover_color=PALETTE["primary_hover"],
-            state="disabled",
-            width=170,
+        self.build_action_bar(
+            run_text="Unificar planilhas",
+            on_run=self._execute,
+            run_width=170,
+            open_width=170,
         )
-        self._run_btn.pack(side="right")
-        self._open_btn = ctk.CTkButton(
-            action_row,
-            text="Abrir pasta de saida",
-            command=self._open_output,
-            fg_color=PALETTE["success_fg"],
-            hover_color="#14532D",
-            state="disabled",
-            width=170,
-        )
-        self._open_btn.pack(side="right", padx=(0, 10))
-
-        self._error_slot = ctk.CTkFrame(self, fg_color="transparent")
-        self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8))
-
-        self._progress = ProgressPanel(self, on_cancel=self._runner.cancel)
-        self._progress.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 20))
-
-    def _card(self) -> ctk.CTkFrame:
-        f = ctk.CTkFrame(
-            self,
-            fg_color=PALETTE["surface"],
-            border_color=PALETTE["border"],
-            border_width=1,
-            corner_radius=12,
-        )
-        f.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
-        return f
 
     def _pick_files(self) -> None:
         chosen = filedialog.askopenfilenames(
@@ -236,13 +177,8 @@ class UnionView(ctk.CTkScrollableFrame):
             if not self._out_var.get().strip():
                 self._out_var.set(str(Path(folder) / "consolidado_output"))
 
-    def _pick_out_dir(self) -> None:
-        chosen = filedialog.askdirectory(title="Escolha a pasta de saida")
-        if chosen:
-            self._out_var.set(chosen)
-
     def _load_paths(self, paths: list[Path]) -> None:
-        self._clear_error()
+        self.clear_error()
         loaded = self._presenter.load_files(paths)
         ok_count = sum(1 for t in loaded if not t.error)
         err_count = sum(1 for t in loaded if t.error)
@@ -290,7 +226,6 @@ class UnionView(ctk.CTkScrollableFrame):
         if self._presenter.state.final_columns and not self._val_col_var.get():
             self._val_col_var.set(self._presenter.state.final_columns[0])
 
-        # Cabecalho da grade
         hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
         hdr.pack(fill="x", pady=(0, 4))
         ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=55).pack(side="left", padx=4)
@@ -358,9 +293,9 @@ class UnionView(ctk.CTkScrollableFrame):
         try:
             preview_df = self._presenter.build_preview(include_origin=self._origin_var.get())
             self._preview.load_dataframe(preview_df, max_rows=10)
-            self._clear_error()
+            self.clear_error()
         except Exception as exc:
-            self._show_error(
+            self.show_error(
                 FriendlyError(
                     what_happened=str(exc),
                     how_to_fix="Ajuste os nomes finais das colunas no Passo 2 para continuar.",
@@ -368,26 +303,18 @@ class UnionView(ctk.CTkScrollableFrame):
             )
 
     def _refresh_run_button(self) -> None:
-        err = self._presenter.validate_before_run(self._out_var.get())
-        self._run_btn.configure(state="normal" if err is None else "disabled")
-
-    def _clear_error(self) -> None:
-        if self._error_widget is not None:
-            self._error_widget.destroy()
-            self._error_widget = None
-
-    def _show_error(self, err: FriendlyError) -> None:
-        self._clear_error()
-        self._error_widget = ErrorCard(
-            self._error_slot, err, on_retry=self._execute, on_dismiss=self._clear_error
-        )
-        self._error_widget.pack(fill="x")
+        if self._run_btn is not None:
+            err = self._presenter.validate_before_run(self._out_var.get())
+            self._run_btn.configure(state="normal" if err is None else "disabled")
 
     def _execute(self) -> None:
-        self._clear_error()
-        self._run_btn.configure(state="disabled")
-        self._open_btn.configure(state="disabled")
-        self._progress.start("Unificando planilhas...")
+        self.clear_error()
+        if self._run_btn is not None:
+            self._run_btn.configure(state="disabled")
+        if self._open_btn is not None:
+            self._open_btn.configure(state="disabled")
+        if self._progress is not None:
+            self._progress.start("Unificando planilhas...")
 
         out_dir = self._out_var.get()
         fmt = self._format_var.get()
@@ -402,7 +329,11 @@ class UnionView(ctk.CTkScrollableFrame):
                 include_origin=include_origin,
                 validation_preset=preset_key,
                 validation_column=val_col,
-                on_progress=lambda s, t, m: self.after(0, self._progress.update_progress, s, t, m),
+                on_progress=lambda s, t, m: (
+                    self.after(0, self._progress.update_progress, s, t, m)
+                    if self._progress is not None
+                    else None
+                ),
                 cancel_event=cancel_event,
             )
 
@@ -416,30 +347,17 @@ class UnionView(ctk.CTkScrollableFrame):
         result, written = payload
         self._refresh_run_button()
         if written:
-            self._last_output_dir = str(written[0].parent)
-            self._open_btn.configure(state="normal")
-        self._progress.finish(
-            f"Concluido! {len(result.valid_df)} valida(s), {len(result.invalid_df)} com inconformidade.",
-            ok=True,
-        )
+            self._last_output = str(written[0].parent)
+            if self._open_btn is not None:
+                self._open_btn.configure(state="normal")
+        if self._progress is not None:
+            self._progress.finish(
+                f"Concluido! {len(result.valid_df)} valida(s), {len(result.invalid_df)} com inconformidade.",
+                ok=True,
+            )
 
     def _on_error(self, err: FriendlyError) -> None:
         self._refresh_run_button()
-        self._progress.finish("Falha na unificacao.", ok=False)
-        self._show_error(err)
-
-    def _open_output(self) -> None:
-        if self._last_output_dir:
-            open_path_cross_platform(Path(self._last_output_dir))
-
-    def _show_help(self) -> None:
-        HelpDialog(
-            self,
-            "Juntar Planilhas (UNION estilo PowerBI)",
-            "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados.\n"
-            "2. Na grade, cada linha (#1, #2...) representa uma coluna final do arquivo unido.\n"
-            "   • A unificacao ocorre pela ordem: 1a coluna com 1a, 2a com 2a.\n"
-            "   • Em 'Nome final', escolha um dos nomes existentes ou digite um nome novo.\n"
-            "   • Se algum arquivo nao tiver determinada coluna, selecione '[Em branco]'.\n"
-            "3. Clique em 'Unificar planilhas'. O arquivo sera salvo sem alterar os originais.",
-        )
+        if self._progress is not None:
+            self._progress.finish("Falha na unificacao.", ok=False)
+        self.show_error(err, on_retry=self._execute)
