@@ -16,7 +16,9 @@ Mesmo enquanto o repositorio estiver **privado**, o workflow `.github/workflows/
 2. **`tests` (Windows e Ubuntu × Python 3.10 e 3.12):**
    - Executa `pytest` com `pytest-cov`, gera `coverage.xml` e publica o resumo percentual no **Job Summary** da execucao no GitHub Actions.
 3. **`sonarcloud`:**
-   - Executa somente quando a variavel de repositorio `ENABLE_SONARCLOUD` for igual a `true`, evitando falhas enquanto o projeto estiver privado.
+   - Autentica automaticamente via **OIDC (Secretless Analysis)** usando `SonarSource/sonarqube-auth-action@v1.2` e `permissions: { contents: read, id-token: write }` — **sem precisar criar `SONAR_TOKEN` nem secrets no GitHub**.
+   - Importa o `coverage.xml` produzido pelo `pytest-cov`.
+   - Em PRs vindos de forks externos, o job e ignorado automaticamente por seguranca do OIDC.
 
 ---
 
@@ -45,22 +47,20 @@ Antes de tornar o repositorio publico:
 
 > **Por que isso e obrigatorio?** Se *Automatic Analysis* ficar ligado, ele conflita com o job do GitHub Actions e ignora o arquivo `coverage.xml` gerado pelo `pytest`.
 
-### Passo 4 — Copiar o `SONAR_TOKEN`
-1. Copie o token exibido no assistente **With GitHub Actions** (ou gere manualmente em **My Account → Security → Generate Tokens**, tipo *Project Analysis Token*).
+### Passo 4 — Ativar *Secretless Analysis (OIDC)* (recomendado)
+1. No assistente **With GitHub Actions**, ative **Enable secretless analysis for GitHub Actions**.
+2. O workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) ja esta configurado com:
+   - `permissions: { contents: read, id-token: write }`
+   - `SonarSource/sonarqube-auth-action@v1.2`
+   - `SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1`
+3. **Nenhum Secret (`SONAR_TOKEN`) nem Variable precisa ser criado no GitHub.**
 
-### Passo 5 — Configurar Secret e Variable no GitHub
-No GitHub, acesse `GDS-UnB/support-utils → Settings → Secrets and variables → Actions`:
-1. Na aba **Secrets**, clique em **New repository secret**:
-   - **Name:** `SONAR_TOKEN`
-   - **Secret:** *(cole o token copiado)*
-2. Na aba **Variables**, clique em **New repository variable**:
-   - **Name:** `ENABLE_SONARCLOUD`
-   - **Value:** `true`
+> *Nota opcional:* `SONAR_TOKEN` so e necessario caso voce queira rodar o `sonar-scanner` localmente fora do GitHub Actions.
 
-### Passo 6 — Conferir chaves em `sonar-project.properties`
-No SonarCloud, abra **Information** na barra lateral do projeto e confirme que `sonar.organization` e `sonar.projectKey` no arquivo [`sonar-project.properties`](../sonar-project.properties) correspondem exatamente ao exibido.
+### Passo 5 — Conferir chaves em `sonar-project.properties`
+No SonarCloud, abra **Information** na barra lateral do projeto e confirme que `sonar.organization` e `sonar.projectKey` no arquivo [`sonar-project.properties`](../sonar-project.properties) correspondem exatamente ao exibido (`gds-unb` e `GDS-UnB_support-utils`).
 
-### Passo 7 — Proteger a branch `main`
+### Passo 6 — Proteger a branch `main`
 No GitHub, acesse **Settings → Branches → Add branch protection rule** para `main`:
 - Ative **Require a pull request before merging**.
 - Ative **Require status checks to pass before merging** e marque:
@@ -69,7 +69,7 @@ No GitHub, acesse **Settings → Branches → Add branch protection rule** para 
   - `Testes (windows-latest / Python 3.12)`
   - `SonarCloud Code Analysis`
 
-### Passo 8 — Validar com um Pull Request
+### Passo 7 — Validar com um Pull Request
 Abra um PR pequeno (por exemplo, ajuste de documentacao) e confirme:
 - Todos os checks do GitHub Actions verdes.
 - Comentario automatico do bot do SonarCloud no PR com o status do **Quality Gate** (*Clean as You Code*: 0 bugs/vulnerabilidades novos, ≥80% de cobertura em codigo novo, ≤3% de duplicacao).
