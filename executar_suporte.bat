@@ -3,6 +3,7 @@ chcp 65001 >nul
 setlocal
 
 cd /d "%~dp0"
+set "PYTHONPATH=%CD%\src"
 
 set "BASE_PY="
 if exist ".venv\Scripts\python.exe" set "BASE_PY=.venv\Scripts\python.exe"
@@ -19,7 +20,7 @@ if not defined BASE_PY (
 )
 
 rem Etapa 1: verifica/instala dependencias em janela grafica minimalista (somente na 1a vez ou apos atualizacoes)
-%BASE_PY% "support_hub\bootstrap_splash.py"
+%BASE_PY% -m support_utils.hub.bootstrap_splash
 if errorlevel 1 (
     exit /b 1
 )
@@ -27,9 +28,9 @@ if errorlevel 1 (
 rem Etapa 2: abre o Hub Grafico sem janela preta de console
 set "HUB_PYW=.venv\Scripts\pythonw.exe"
 if exist "%HUB_PYW%" (
-    start "" "%HUB_PYW%" -m support_hub %*
+    start "" "%HUB_PYW%" -m support_utils %*
 ) else (
-    ".venv\Scripts\python.exe" -m support_hub %*
+    ".venv\Scripts\python.exe" -m support_utils %*
 )
 
 endlocal

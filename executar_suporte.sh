@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 
 find_python() {
   if [[ -x ".venv/bin/python" ]]; then
@@ -24,5 +25,5 @@ if ! BASE_PY="$(find_python)"; then
   exit 1
 fi
 
-"$BASE_PY" "support_hub/bootstrap_splash.py"
-exec ".venv/bin/python" -m support_hub "$@"
+"$BASE_PY" -m support_utils.hub.bootstrap_splash
+exec ".venv/bin/python" -m support_utils "$@"
