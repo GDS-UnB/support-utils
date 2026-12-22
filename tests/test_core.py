@@ -12,7 +12,10 @@ import pytest
 from support_utils.core.bootstrap import (
     HASH_FILENAME,
     compute_requirements_hash,
+    ensure_environment,
     ensure_src_pth,
+    get_venv_python,
+    get_venv_site_packages,
     is_environment_ready,
 )
 from support_utils.core.config import load_json_config, resolve_path, save_json_config, validate_required_keys
@@ -25,6 +28,7 @@ from support_utils.core.io import (
     TabularReaderFactory,
     TabularWriterFactory,
 )
+from support_utils.core.os_utils import configure_logging, open_path_cross_platform
 from support_utils.core.text import (
     clean_digits,
     normalize_col_label,
@@ -158,3 +162,90 @@ def test_bootstrap_hash_and_ready_check(tmp_path: Path) -> None:
 
     req.write_text("pandas>=2.3\n", encoding="utf-8")
     assert not is_environment_ready(tmp_path)
+
+
+def test_bootstrap_ensure_environment_flows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    import threading
+    import venv
+
+    from support_utils.core import bootstrap
+
+    orig_run_step = bootstrap._run_step
+    req = tmp_path / "requirements.txt"
+    req.write_text("pandas>=2.2\n", encoding="utf-8")
+    py_exe = get_venv_python(tmp_path)
+    assert ".venv" in str(py_exe)
+    assert "site-packages" in str(get_venv_site_packages(tmp_path))
+
+    # Create fake EnvBuilder
+    def _fake_create(self: venv.EnvBuilder, env_dir: str) -> None:
+        target = Path(env_dir) / ("Scripts" if bootstrap.sys.platform.startswith("win") else "bin")
+        target.mkdir(parents=True, exist_ok=True)
+        (target / ("python.exe" if bootstrap.sys.platform.startswith("win") else "python")).write_text("")
+
+    monkeypatch.setattr(venv.EnvBuilder, "create", _fake_create)
+    progress_calls: list[tuple[int, int, str]] = []
+    monkeypatch.setattr(bootstrap, "_run_step", lambda *a, **kw: (0, "ok\n"))
+    log = ensure_environment(tmp_path, on_progress=lambda s, t, m: progress_calls.append((s, t, m)))
+    assert "Ambiente virtual criado" in log
+    assert len(progress_calls) == 3
+    assert is_environment_ready(tmp_path)
+
+    # Cancel event
+    ev = threading.Event()
+    ev.set()
+    with pytest.raises(RuntimeError, match="cancelada"):
+        ensure_environment(tmp_path, cancel_event=ev)
+
+    # pip failure
+    monkeypatch.setattr(bootstrap, "_run_step", lambda *a, **kw: (1, "err"))
+    with pytest.raises(RuntimeError, match="Nao foi possivel instalar"):
+        ensure_environment(tmp_path)
+
+    # Real _run_step smoke
+    code, out = orig_run_step([bootstrap.sys.executable, "-c", "print('hello')"], tmp_path, cancel_event=None)
+    assert code == 0
+    assert "hello" in out
+    assert compute_requirements_hash(tmp_path / "missing.txt") == ""
+
+    # stdout=None edge case
+    class _FakeProc:
+        stdout = None
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: _FakeProc())
+    assert orig_run_step(["noop"], tmp_path) == (0, "")
+
+
+def test_os_utils_logging_and_open_cross_platform(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import subprocess
+
+    from support_utils.core import os_utils
+
+    configure_logging(verbose=True)
+    configure_logging(verbose=False)
+    assert open_path_cross_platform(tmp_path / "nope.xlsx") is False
+
+    f = tmp_path / "ok.txt"
+    f.write_text("ok", encoding="utf-8")
+
+    monkeypatch.setattr(os_utils.sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: None)
+    assert open_path_cross_platform(f) is True
+
+    monkeypatch.setattr(os_utils.sys, "platform", "linux")
+    assert open_path_cross_platform(f) is True
+
+    monkeypatch.setattr(os_utils.sys, "platform", "win32")
+    monkeypatch.setattr(os, "startfile", lambda p: None, raising=False)
+    assert open_path_cross_platform(f) is True
+
+    def _boom(_p: str) -> None:
+        raise OSError("denied")
+
+    monkeypatch.setattr(os, "startfile", _boom, raising=False)
+    assert open_path_cross_platform(f) is False

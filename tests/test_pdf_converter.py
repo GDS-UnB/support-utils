@@ -130,3 +130,43 @@ def test_unregistered_extractor_raises_value_error(tmp_path: Path) -> None:
     pdf.write_bytes(b"%PDF")
     with pytest.raises(ValueError, match="nao registrado"):
         PdfConversionEngine().convert_file(pdf, options=ConversionOptions(extractor_name="inexistente"))
+
+
+def test_pdfplumber_extractor_with_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    from support_utils.pdf_converter.extractors import PdfPlumberExtractor, _build_pdfplumber_settings
+
+    assert _build_pdfplumber_settings("lattice") == {
+        "vertical_strategy": "lines",
+        "horizontal_strategy": "lines",
+    }
+    assert _build_pdfplumber_settings("stream") == {
+        "vertical_strategy": "text",
+        "horizontal_strategy": "text",
+    }
+    assert _build_pdfplumber_settings("default") is None
+
+    class _FakePage:
+        def extract_tables(self, table_settings=None):
+            return [[["MAT", "NOME"], ["1", "Ana"]], []]
+
+    class _FakePdf:
+        pages = [_FakePage()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+    fake_mod = types.SimpleNamespace(open=lambda _p: _FakePdf())
+    monkeypatch.setitem(__import__("sys").modules, "pdfplumber", fake_mod)
+
+    ext = PdfPlumberExtractor()
+    pdf = tmp_path / "mock.pdf"
+    pdf.write_bytes(b"%PDF")
+    assert ext.get_page_count(pdf) == 1
+    tables = list(ext.extract_tables(pdf, ConversionOptions(strategy="lattice")))
+    assert len(tables) == 1
+    assert tables[0].page_number == 1

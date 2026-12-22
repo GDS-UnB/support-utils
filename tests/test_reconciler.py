@@ -860,6 +860,55 @@ class TestSolidAndDesignPatterns(unittest.TestCase):
         loaded_decs = applier.decisions_from_dataframes(conf_df, rev_df, approve_high_confidence=True)
         self.assertEqual([d.decision for d in loaded_decs], ["APROVAR", "APROVAR"])
 
+    def test_facade_run_from_config_and_apply_review_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            base_csv = tmp / "base_cli.csv"
+            cand_csv = tmp / "cand_cli.csv"
+            base_csv.write_text(
+                "matricula,nome,email,NotaFinal\n200000001,Ana Exemplo,ana@exemplo.local,0\n",
+                encoding="utf-8-sig",
+            )
+            cand_csv.write_text(
+                "matricula_limpa,nome,email,nota_parcial_100,nota_parcial_10,usuario_id,identificador_externo\n"
+                "200000001,Ana Exemplo,ana@exemplo.local,89,8.9,10,u1\n",
+                encoding="utf-8-sig",
+            )
+            cfg = _sr_style_cfg()
+            cfg["colunas"]["candidata_extras"] = ["nota_parcial_10", "usuario_id", "identificador_externo"]
+            cfg["arquivos"] = {
+                "base_principal": str(base_csv),
+                "base_candidata": str(cand_csv),
+                "pasta_saida": str(tmp / "cli_out"),
+                "nome_relatorio": "relatorio_cli",
+            }
+            cfg_file = tmp / "cfg_cli.json"
+            cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
+
+            self.assertEqual(rec.main(["--config", str(cfg_file)]), 0)
+            report_path = tmp / "cli_out" / "relatorio_cli.xlsx"
+            self.assertTrue(report_path.exists())
+
+            corrected_out = tmp / "cli_out" / "corrigida.xlsx"
+            self.assertEqual(
+                rec.main(
+                    [
+                        "--aplicar-revisao",
+                        str(report_path),
+                        "--base",
+                        str(base_csv),
+                        "--atualizar-colunas",
+                        "NotaFinal=nota_parcial_10",
+                        "--saida",
+                        str(corrected_out),
+                    ]
+                ),
+                0,
+            )
+            self.assertTrue(corrected_out.exists())
+            self.assertEqual(rec.main(["--config", str(tmp / "nao_existe.json")]), 1)
+            self.assertEqual(rec.main(["--aplicar-revisao", str(report_path)]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

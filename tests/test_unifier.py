@@ -181,3 +181,44 @@ def test_all_presets_validate_expected_values() -> None:
     assert warnings == []
     assert len(valid) == 1
     assert len(invalid) == 1
+
+
+def test_validator_presets_allowed_values_and_error_cases() -> None:
+    import pandas as pd
+    import pytest
+
+    from support_utils.unifier.validators import (
+        AllowedValuesValidator,
+        PresetValidator,
+        ValidatorRegistry,
+        get_preset_labels,
+    )
+
+    assert "matricula_unb_9d" in get_preset_labels()
+
+    v_pos = PresetValidator("numerico_positivo")
+    assert list(v_pos.validate(pd.Series(["10,5", "1.234,5", "0", "", "abc"]))) == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    v_ne = PresetValidator("nao_vazio")
+    assert list(v_ne.validate(pd.Series(["ok", "   "]))) == [True, False]
+
+    v_allow_cs = AllowedValuesValidator(["OK", "NO"], case_sensitive=True)
+    assert list(v_allow_cs.validate(pd.Series(["OK", "ok"]))) == [True, False]
+    v_allow_ci = AllowedValuesValidator(["OK", "NO"], case_sensitive=False)
+    assert list(v_allow_ci.validate(pd.Series(["OK", "ok"]))) == [True, True]
+
+    with pytest.raises(ValueError, match="Expressao regular invalida"):
+        RegexFullMatchValidator("[invalid")
+    with pytest.raises(ValueError, match="desconhecido"):
+        PresetValidator("nao_existe")
+
+    reg = ValidatorRegistry()
+    with pytest.raises(ValueError, match="nao encontrado"):
+        reg.build(ValidationRuleSpec(column="A", preset="x"))
+    with pytest.raises(ValueError, match="incompleta"):
+        reg.build(ValidationRuleSpec(column="A"))
