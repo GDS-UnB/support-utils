@@ -1,5 +1,5 @@
 {
-  "_ajuda": "Configure abaixo os caminhos das planilhas. Veja outros cenários prontos em exemplos_config/ ou use executar_reconciliacao.bat (opção 2) para escolher por janelas.",
+  "_ajuda": "Configure abaixo os caminhos das planilhas. Veja outros cenários prontos em configs/reconciler/ ou abra executar_suporte.bat na raiz para usar a interface gráfica.",
   "contexto": {
     "titulo_relatorio": "Relatório de Reconciliação Multi-Sinal — Alunos com SR x Notas do App",
     "nome_base_principal": "SR",

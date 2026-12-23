@@ -18,7 +18,7 @@ Bem-vindo ao portal tecnico do repositorio **`support-utils`** (Guardiões da Sa
 - [Conversor PDF (`src/support_utils/pdf_converter/`)](modulos/conversor-pdf.md)
 - [Unificador UNION Posicional (`src/support_utils/unifier/`)](modulos/unificador-bds.md)
 - [Reconciliador Multi-Sinal e Applier (`src/support_utils/reconciler/`)](modulos/reconciliador.md)
-  - [Arquitetura Interna e Algoritmos do Reconciliador](modulos/reconciliador_algoritmos.md)
+  - [Arquitetura Interna e Algoritmos do Reconciliador](modulos/reconciliador-algoritmos.md)
 - [Disciplina GDS / UnB (`src/support_utils/workflows/disciplina_gds/`)](modulos/disciplina-gds.md)
 - [Hub Grafico Unificado (`src/support_utils/hub/`)](modulos/hub-grafico.md)
 

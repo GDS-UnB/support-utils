@@ -9,4 +9,4 @@
   - `applier.py` (`ReviewDecisionApplier`): aplica aprovacoes em lote e decisoes manuais sobre a tabela base original, bloqueando dupla aprovacao conflitante e gerando `Auditoria_Alteracoes`.
 - **CLI unificada:** `python -m support_utils reconciliar --aplicar-revisao <relatorio.xlsx> --base <tabela.csv> --chave-base matricula --atualizar-colunas NotaFinal=nota_parcial_10`.
 - **Configs e presets:** `configs/reconciler/`.
-- **Detalhes algoritmicos:** consulte [`reconciliador_algoritmos.md`](reconciliador_algoritmos.md).
+- **Detalhes algorítmicos:** consulte [`reconciliador-algoritmos.md`](reconciliador-algoritmos.md).

@@ -13,3 +13,5 @@ A maior parte da equipe de suporte nao possui familiaridade com terminal, ambien
 ## Consequencias
 - **Positivas:** onboarding em 1 duplo clique, zero janela de console no Windows (`pythonw.exe`), erros legiveis (`ErrorCard`) e testes rapidos dos Presenters no CI headless.
 - **Negativas:** em distribuicoes Linux minimas, o usuario precisa do pacote de sistema `python3-tk`.
+
+> **Nota histórica:** os caminhos originais foram unificados sob `src/support_utils/hub/` conforme a [ADR-005](ADR-005-layout-src-pacote-unico.md).
