@@ -13,30 +13,38 @@ jobs:
     name: Lint, Tipagem, Anti-PII e Seguranca
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
-          cache: pip
 
-      - name: Instalar dependencias de desenvolvimento
-        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias travadas (uv.lock)
+        run: uv sync --locked --extra dev --no-build
+
+      - name: Verificar sincronismo do lockfile e requirements.txt
+        run: |
+          uv lock --check
+          uv run --no-sync python scripts/sync_deps.py --check
 
       - name: Ruff (lint)
-        run: ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Ruff (formatacao)
-        run: ruff format --check .
+        run: uv run --no-sync ruff format --check .
 
       - name: Mypy (tipagem estatica)
-        run: mypy support_core support_hub workflows conversor-pdfToCsv/conversor unificarBDs/unificador modulo-reconciliacao/reconciliador
+        run: uv run --no-sync mypy src scripts
 
       - name: Verificacao Anti-PII (LGPD)
-        run: python scripts/check_pii.py
+        run: uv run --no-sync python scripts/check_pii.py
 
       - name: Auditoria de vulnerabilidades (pip-audit)
-        run: python scripts/check_audit.py -r requirements.txt
+        run: uv run --no-sync python scripts/check_audit.py
 
   tests:
     name: Testes (${{ matrix.os }} / Python ${{ matrix.python-version }})
@@ -47,19 +55,22 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
 
-      - name: Instalar dependencias
-        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias travadas (uv.lock)
+        run: uv sync --locked --extra dev --no-build
 
       - name: Executar pytest com cobertura
         run: |
-          pytest --cov=support_core --cov=support_hub --cov=workflows --cov=conversor --cov=unificador --cov=reconciliador --cov-report=xml:coverage.xml --cov-report=term-missing
+          uv run --no-sync pytest --cov=src/support_utils --cov=scripts --cov-report=xml:coverage.xml --cov-report=term-missing
 
       - name: Publicar resumo de cobertura no Job Summary
         if: always()
@@ -74,7 +85,7 @@ jobs:
 
       - name: Upload coverage.xml para SonarCloud
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverage-xml
           path: coverage.xml
@@ -88,23 +99,23 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Baixar artefato de cobertura
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: coverage-xml
 
       - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      - uses: SonarSource/sonarqube-auth-action@v1.2
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
         id: auth
 
       - name: Executar analise SonarCloud

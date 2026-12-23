@@ -9,7 +9,7 @@ Este documento descreve a arquitetura de alto nivel do repositorio usando a nota
 ```mermaid
 flowchart LR
     U["Equipe de Suporte\n(Nao-Tecnicos)"] -->|"Duplo clique\nexecutar_suporte.bat/.sh"| SU["support-utils\n(Hub Grafico + Motores)"]
-    DEV["Desenvolvedores\n(Mantenedores)"] -->|"CLI / pytest / PRs"| SU
+    DEV["Desenvolvedores\n(Mantenedores)"] -->|"CLI support-utils / pytest / PRs"| SU
     SU -->|"Le e grava localmente"| FILES["Planilhas CSV/XLSX\ne PDFs do SIGAA/Metabase"]
     SU -. "Sem envio externo de dados\n(processamento 100% local)" .-> EXT["Nenhum servidor de dados"]
 ```
@@ -19,9 +19,9 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph UI["Camada de Apresentacao (MVP)"]
-        BOOT["bootstrap_splash.py\n(tkinter stdlib)"]
-        HUB["support_hub/views/\n(customtkinter)"]
-        PRES["support_hub/presenters/\n(headless, testaveis)"]
+        BOOT["hub/bootstrap_splash.py\n(tkinter stdlib)"]
+        HUB["hub/views/\n(customtkinter + BaseModuleView)"]
+        PRES["hub/presenters/\n(headless, testaveis)"]
     end
 
     subgraph WF["Camada de Dominio Especifico"]
@@ -29,13 +29,13 @@ flowchart TD
     end
 
     subgraph MOD["Camada de Modulos Genericos"]
-        PDF["conversor-pdfToCsv/conversor/"]
-        UNI["unificarBDs/unificador/"]
-        REC["modulo-reconciliacao/reconciliador/"]
+        PDF["pdf_converter/"]
+        UNI["unifier/"]
+        REC["reconciler/"]
     end
 
     subgraph CORE["Camada Compartilhada"]
-        SC["support_core/\nio | text | config | bootstrap | os_utils"]
+        SC["core/\nio | text | config | bootstrap | os_utils"]
     end
 
     BOOT --> HUB --> PRES
@@ -48,19 +48,20 @@ flowchart TD
 
 | Responsabilidade | Interface (`Protocol`) | Registro / Fabrica | Padrao Atual | Substitutos Futuros Sem Reescrever Dominio |
 | --- | --- | --- | --- | --- |
-| Leitura tabular | `support_core.io.TabularReader` | `TabularReaderFactory` | `CsvTabularReader`, `ExcelTabularReader` (`openpyxl`) | `python-calamine`, `polars`, `.parquet` |
-| Escrita tabular | `support_core.io.TabularWriter` | `TabularWriterFactory` | `StyledExcelWriter`, `CsvTabularWriter` (BOM), `JsonWriter` | `xlsxwriter`, `parquet` |
-| Extracao de PDF | `conversor.PdfTableExtractor` | `ExtractorRegistry` | `PdfPlumberExtractor` | `pymupdf` (`fitz`), `camelot`, `docling`, OCR |
-| Validacao de colunas | `unificador.FieldValidator` | `ValidatorRegistry` | `RegexFullMatchValidator`, presets, `AllowedValuesValidator` | `pandera`, `pydantic` |
-| Deduplicacao | `unificador.DeduplicationStrategy` | Injetavel no engine | `NoDeduplication`, `KeyDeduplication` | Fuzzy dedup |
-| Similaridade textual | `reconciliador.StringSimilarityBackend` | `get/set_default_similarity_backend` | `RapidFuzzBackend` | `jellyfish`, stdlib, embeddings |
-| Regras de matching | `reconciliador.MatchRule` | `RuleRegistry` | Regras `R0`–`R9` | Regras customizadas (`R10+`) |
-| Blocking | `reconciliador.CandidateBlocker` | Injetavel no engine | `MultiKeyBlocker`, `FullScanBlocker` | LSH, trigramas |
-| Politica de notas | `workflows.disciplina_gds.GradingPolicy` / `RoundingPolicy` | Injetavel na facade | `UnbGradingPolicy`, `BoundaryRoundingPolicy` | Outras instituicoes/escalas |
+| Leitura tabular | `support_utils.core.io.TabularReader` | `TabularReaderFactory` | `CsvTabularReader`, `ExcelTabularReader` (`openpyxl`) | `python-calamine`, `polars`, `.parquet` |
+| Escrita tabular | `support_utils.core.io.TabularWriter` | `TabularWriterFactory` | `StyledExcelWriter`, `CsvTabularWriter` (BOM), `JsonWriter` | `xlsxwriter`, `parquet` |
+| Extracao de PDF | `support_utils.pdf_converter.PdfTableExtractor` | `ExtractorRegistry` | `PdfPlumberExtractor` | `pymupdf` (`fitz`), `camelot`, `docling`, OCR |
+| Validacao de colunas | `support_utils.unifier.FieldValidator` | `ValidatorRegistry` | `RegexFullMatchValidator`, presets, `AllowedValuesValidator` | `pandera`, `pydantic` |
+| Deduplicacao | `support_utils.unifier.DeduplicationStrategy` | Injetavel no engine | `NoDeduplication`, `KeyDeduplication` | Fuzzy dedup |
+| Similaridade textual | `support_utils.reconciler.StringSimilarityBackend` | `get/set_default_similarity_backend` | `RapidFuzzBackend` | `jellyfish`, stdlib, embeddings |
+| Regras de matching | `support_utils.reconciler.MatchRule` | `RuleRegistry` | Regras `R0`–`R9` | Regras customizadas (`R10+`) |
+| Blocking | `support_utils.reconciler.CandidateBlocker` | Injetavel no engine | `MultiKeyBlocker`, `FullScanBlocker` | LSH, trigramas |
+| Politica de notas | `support_utils.workflows.disciplina_gds.GradingPolicy` / `RoundingPolicy` | Injetavel na facade | `UnbGradingPolicy`, `BoundaryRoundingPolicy` | Outras instituicoes/escalas |
 
 ## 4. Invariantes de Seguranca e Confiabilidade
 
 1. **Preservacao de identificadores:** toda leitura tabular usa `dtype=str` e toda escrita Excel marca colunas de ID/CPF/matricula como formato texto (`@`).
-2. **Aritmetica exata em notas:** `workflows/disciplina_gds` utiliza `decimal.Decimal`, evitando imprecisoes binarias IEEE-754.
+2. **Aritmetica exata em notas:** `src/support_utils/workflows/disciplina_gds` utiliza `decimal.Decimal`, evitando imprecisoes binarias IEEE-754.
 3. **Imutabilidade dos arquivos originais:** nenhum modulo sobrescreve arquivos de entrada.
 4. **Zero PII no Git:** verificado automaticamente por `scripts/check_pii.py` no CI.
+5. **Dependencias sincronizadas:** `pyproject.toml` → `uv.lock` → `requirements.txt` (verificado por `uv lock --check` e `scripts/sync_deps.py --check`).

@@ -28,43 +28,20 @@ dev = [
     "pip-audit>=2.7",
 ]
 
-[tool.setuptools]
-packages = [
-    "support_core",
-    "support_core.io",
-    "support_core.text",
-    "support_core.config",
-    "support_hub",
-    "support_hub.components",
-    "support_hub.presenters",
-    "support_hub.views",
-    "workflows",
-    "workflows.disciplina_gds",
-    "conversor",
-    "unificador",
-    "reconciliador",
-]
+[project.scripts]
+support-utils = "support_utils.cli:main"
 
-[tool.setuptools.package-dir]
-conversor = "conversor-pdfToCsv/conversor"
-unificador = "unificarBDs/unificador"
-reconciliador = "modulo-reconciliacao/reconciliador"
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = [
-    "tests",
-    "workflows",
-    "conversor-pdfToCsv",
-    "unificarBDs",
-    "modulo-reconciliacao",
-]
-pythonpath = [
-    ".",
-    "conversor-pdfToCsv",
-    "unificarBDs",
-    "modulo-reconciliacao",
-]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
 addopts = "-q"
+
+[tool.coverage.run]
+source = ["src/support_utils", "scripts"]
+relative_files = true
 
 [tool.ruff]
 line-length = 110
@@ -86,6 +63,7 @@ ignore_missing_imports = true
 warn_unused_ignores = true
 check_untyped_defs = true
 explicit_package_bases = true
+mypy_path = "src"
 exclude = [
     "agent_artifacts/",
     "dados/",

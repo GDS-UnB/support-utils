@@ -38,14 +38,47 @@ flowchart TD
 
 ---
 
+## Versao Anterior (Contingencia)
+
+Caso precise da versao legada anterior a unificacao no Hub Grafico (quando apenas o modulo de reconciliacao seguia estrutura modular), ela esta preservada permanentemente na tag **`v0.1.0-legacy`** (ja higienizada conforme a LGPD):
+
+- **Baixar diretamente em `.zip`:** [`v0.1.0-legacy.zip`](https://github.com/GDS-UnB/support-utils/archive/refs/tags/v0.1.0-legacy.zip)
+- **Navegar pelas tags do repositorio:** [github.com/GDS-UnB/support-utils/tags](https://github.com/GDS-UnB/support-utils/tags)
+- **Via Git (desenvolvedores):** `git checkout v0.1.0-legacy`
+
+---
+
+## Estrutura do Repositorio
+
+```text
+support-utils/
+├── executar_suporte.bat / .sh      # Lancadores unicos (duplo clique)
+├── pyproject.toml / uv.lock        # Metadados, CLI unificada e lockfile cross-platform
+├── requirements.txt                # Derivado automaticamente de uv.lock (scripts/sync_deps.py)
+├── src/support_utils/              # Pacote unico em snake_case (layout PEP 517)
+│   ├── cli.py                      # CLI: support-utils {hub,pdf,unificar,reconciliar,gds}
+│   ├── core/                       # I/O, normalizacao, config, bootstrap e logging
+│   ├── pdf_converter/              # Extracao PDF -> CSV/XLSX
+│   ├── unifier/                    # UNION posicional e validacao de bases
+│   ├── reconciler/                 # Reconciliacao multi-sinal e aplicador de revisoes
+│   ├── workflows/disciplina_gds/   # Regras isoladas da disciplina GDS (UnB)
+│   └── hub/                        # Hub Grafico (MVP + CustomTkinter + Splash)
+├── configs/                        # Presets e exemplos JSON centralizados
+├── tests/                          # Suite completa de testes automatizados (isolada de src/)
+├── scripts/                        # Verificacoes de CI (check_pii, check_audit, sync_deps)
+└── docs/                           # Portal tecnico (Diátaxis / Arch Wiki + ADRs)
+```
+
+---
+
 ## Documentacao Tecnica (para desenvolvedores e mantenedores)
 
 - **[Portal Tecnico (`docs/INDEX.md`)](docs/INDEX.md):** indice mestre no padrao Diátaxis / Arch Wiki.
 - **[Arquitetura Geral (`docs/ARQUITETURA_GERAL.md`)](docs/ARQUITETURA_GERAL.md):** diagramas C4, Ports & Adapters e camadas.
 - **[Resolucao de Problemas (`docs/TROUBLESHOOTING.md`)](docs/TROUBLESHOOTING.md):** sintomas, causas e solucoes rapidas.
-- **[Guia de Contribuicao (`CONTRIBUTING.md`)](CONTRIBUTING.md):** setup dev, testes, commits incrementais e PRs.
+- **[Guia de Contribuicao (`CONTRIBUTING.md`)](CONTRIBUTING.md):** setup com `uv`, testes, sincronizacao de dependencias e PRs.
 - **[Seguranca e LGPD (`SECURITY_AND_PRIVACY.md`)](SECURITY_AND_PRIVACY.md):** politica anti-PII e procedimento de resposta a incidentes.
-- **[CI e SonarCloud (`docs/GUIA_SONARCLOUD_E_CI.md`)](docs/GUIA_SONARCLOUD_E_CI.md):** como ativar e operar o Quality Gate.
+- **[CI e SonarCloud (`docs/GUIA_SONARCLOUD_E_CI.md`)](docs/GUIA_SONARCLOUD_E_CI.md):** como operar o Quality Gate e OIDC Secretless.
 
 ---
 

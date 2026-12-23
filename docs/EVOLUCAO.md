@@ -6,13 +6,14 @@ Este guia apresenta receitas curtas e praticas para estender o `support-utils` m
 
 ## 1. Substituir `pdfplumber` por outro extrator PDF (ex.: `PyMuPDF` ou `Docling`)
 
-1. Instale a nova biblioteca opcional (ex.: `pip install pymupdf`).
-2. Crie uma classe implementando `conversor.PdfTableExtractor`:
+1. Instale a nova biblioteca opcional (ex.: `uv add pymupdf` seguido de `python scripts/sync_deps.py`).
+2. Crie uma classe implementando `support_utils.pdf_converter.PdfTableExtractor`:
 
 ```python
-from pathlib import Path
 from collections.abc import Iterator
-from conversor import ConversionOptions, ExtractedTable
+from pathlib import Path
+
+from support_utils.pdf_converter import ConversionOptions, ExtractedTable
 
 
 class PyMuPdfExtractor:
@@ -37,7 +38,7 @@ class PyMuPdfExtractor:
 3. Registre sem alterar `engine.py`:
 
 ```python
-from conversor import PdfConversionEngine, create_default_extractor_registry
+from support_utils.pdf_converter import PdfConversionEngine, create_default_extractor_registry
 
 registry = create_default_extractor_registry().register(PyMuPdfExtractor())
 engine = PdfConversionEngine(registry=registry)
@@ -45,12 +46,12 @@ engine = PdfConversionEngine(registry=registry)
 
 ## 2. Trocar o motor de similaridade textual (`RapidFuzz`)
 
-Implemente `reconciliador.StringSimilarityBackend` (`ratio`, `token_sort_ratio`, `damerau_levenshtein_distance`) e injete via `set_default_similarity_backend(meu_backend)` ou diretamente no construtor de `ControlledFuzzyNameRule(backend=meu_backend)`.
+Implemente `support_utils.reconciler.StringSimilarityBackend` (`ratio`, `token_sort_ratio`, `damerau_levenshtein_distance`) e injete via `set_default_similarity_backend(meu_backend)` ou diretamente no construtor de `ControlledFuzzyNameRule(backend=meu_backend)`.
 
-## 3. Adicionar um novo preset de validacao no `unificarBDs/`
+## 3. Adicionar um novo preset de validacao no `unifier/`
 
 ```python
-from unificador import create_default_validator_registry
+from support_utils.unifier import create_default_validator_registry
 
 
 class CustomValidator:
@@ -66,9 +67,9 @@ registry = create_default_validator_registry().register_preset(
 )
 ```
 
-## 4. Adicionar uma nova tela ao Hub Grafico (`support_hub/`)
+## 4. Adicionar uma nova tela ao Hub Grafico (`src/support_utils/hub/`)
 
-1. Crie a logica testavel sem display em `support_hub/presenters/<nova>_presenter.py`.
-2. Crie a tela visual minimalista em `support_hub/views/<nova>_view.py` reutilizando `ErrorCard`, `ProgressPanel`, `HelpDialog` e `PreviewTable`.
-3. Registre a rota em `SupportHubApp.NAV_ITEMS` e `self._views` em `support_hub/app.py`.
+1. Crie a logica testavel sem display em `src/support_utils/hub/presenters/<nova>_presenter.py`.
+2. Crie a tela visual minimalista em `src/support_utils/hub/views/<nova>_view.py` herdando de `BaseModuleView` e reutilizando `ErrorCard`, `ProgressPanel`, `HelpDialog` e `PreviewTable`.
+3. Registre a rota em `SupportHubApp.NAV_ITEMS` e `self._views` em `src/support_utils/hub/app.py`.
 4. Adicione testes headless em `tests/test_hub_presenters.py` e documentacao em `docs/modulos/`.

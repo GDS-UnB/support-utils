@@ -5,16 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-from reconciliador import ApprovalDecision, FieldUpdateSpec
 
-from support_hub.presenters import (
+from support_utils.hub.presenters import (
     ApprovalPresenter,
     GdsPresenter,
     PdfPresenter,
     ReconcilePresenter,
+    TaskRunner,
     UnionPresenter,
     translate_exception,
 )
+from support_utils.reconciler import ApprovalDecision, FieldUpdateSpec
 
 
 def test_translate_exception_produces_human_guidance() -> None:
@@ -133,3 +134,116 @@ def test_gds_presenter_detects_scale_and_reconcile_presenter_validates(tmp_path:
     rec_pres = ReconcilePresenter()
     assert rec_pres.validate_inputs("", "", "") is not None
     assert rec_pres.validate_inputs(str(notas), str(tmp_path / "x.csv"), str(tmp_path)) is not None
+
+
+def test_task_runner_and_reconcile_presenter_end_to_end(tmp_path: Path) -> None:
+    import threading
+
+    # KeyError and fallback branches in translate_exception
+    assert "coluna esperada" in translate_exception(KeyError("col")).what_happened.lower()
+    assert "inesperado" in translate_exception(RuntimeError("generic")).what_happened.lower()
+
+    runner = TaskRunner()
+    done_ev = threading.Event()
+    results: list[object] = []
+    runner.run_async(lambda _c: 42, lambda v: (results.append(v), done_ev.set()), lambda e: done_ev.set())
+    assert done_ev.wait(timeout=3)
+    assert results == [42]
+
+    err_ev = threading.Event()
+    errors: list[object] = []
+    runner.run_async(
+        lambda _c: (_ for _ in ()).throw(ValueError("bad")),
+        lambda _v: err_ev.set(),
+        lambda e: (errors.append(e), err_ev.set()),
+    )
+    assert err_ev.wait(timeout=3)
+    assert len(errors) == 1
+    runner.cancel()
+    assert runner.cancel_event.is_set()
+
+    # Full ReconcilePresenter run + ApprovalPresenter load_reconciliation
+    p_csv = tmp_path / "principal.csv"
+    c_csv = tmp_path / "candidata.csv"
+    p_csv.write_text(
+        "matricula,nome,email\n200000001,Ana Exemplo,ana@exemplo.local\n",
+        encoding="utf-8-sig",
+    )
+    c_csv.write_text(
+        "matricula,nome,email,nota_parcial_10\n200000001,Ana Exemplo,ana@exemplo.local,8.9\n",
+        encoding="utf-8-sig",
+    )
+    rec_pres = ReconcilePresenter()
+    res, report_path = rec_pres.run(
+        principal_path=str(p_csv),
+        candidate_path=str(c_csv),
+        reference_path="",
+        output_dir=str(tmp_path / "out_rec"),
+        report_name="relatorio_teste",
+    )
+    assert res.stats["confirmados_total"] == 1
+    assert report_path.exists()
+
+    app_pres = ApprovalPresenter()
+    app_pres.load_base(p_csv)
+    app_pres.load_reconciliation(report_path, approve_high_confidence=True)
+    assert app_pres.summary_counts()["alta_aprovados"] == 1
+    assert len(app_pres.available_source_columns()) > 0
+    app_pres.set_all_high_confidence(False)
+    assert app_pres.summary_counts()["alta_aprovados"] == 0
+
+
+def test_union_presenter_add_remove_auto_align_and_pdf_presenter_convert(tmp_path: Path) -> None:
+    e1 = tmp_path / "t1.csv"
+    e2 = tmp_path / "t2.csv"
+    e1.write_text("NOME,ID\nAna,1\n", encoding="utf-8-sig")
+    e2.write_text("nome completo,matricula\nBruno,2\n", encoding="utf-8-sig")
+
+    u = UnionPresenter()
+    u.load_files([e1, e2])
+    u.add_column_position("EXTRA")
+    assert "EXTRA" in u.state.final_columns
+    u.set_file_binding("t1.csv", len(u.state.final_columns) - 1, None)
+    u.remove_column_position(len(u.state.final_columns) - 1)
+    u.auto_align()
+    assert u.available_presets()
+
+    # PdfPresenter.convert with fake extractor
+    from support_utils.pdf_converter import ExtractedTable, ExtractorRegistry, PdfConversionEngine
+
+    class _SimpleExt:
+        name = "pdfplumber"
+
+        def get_page_count(self, _p: Path) -> int:
+            return 1
+
+        def extract_tables(self, _p: Path, _o: object):
+            yield ExtractedTable(page_number=1, rows=(("ID", "NOME"), ("1", "Ana")))
+
+    pdf_file = tmp_path / "sample.pdf"
+    pdf_file.write_bytes(b"%PDF")
+    reg = ExtractorRegistry().register(_SimpleExt())
+    pdf_pres = PdfPresenter(engine=PdfConversionEngine(registry=reg))
+    batch = pdf_pres.convert(str(pdf_file), str(tmp_path / "pdf_out"), output_format="csv")
+    assert batch.succeeded == 1
+
+    # GdsPresenter apply_and_export
+    notas = tmp_path / "gds.csv"
+    pd.DataFrame(
+        [
+            {
+                "matricula": "200000001",
+                "nome": "Ana",
+                "Frequencia (%)": "90",
+                "NotaFinal": "8.9",
+                "Mencao": "MS",
+            }
+        ]
+    ).to_csv(notas, index=False, encoding="utf-8-sig")
+    g = GdsPresenter()
+    g.load_file(notas)
+    from support_utils.workflows.disciplina_gds import ClosingOptions
+
+    closing_res, closing_path = g.apply_and_export(ClosingOptions(), tmp_path / "gds_final.xlsx")
+    assert closing_res.stats["arredondamentos_aplicados"] == 1
+    assert closing_path.exists()

@@ -1,5 +1,30 @@
-pandas>=2.2
-openpyxl>=3.1
-rapidfuzz>=3.9
-pdfplumber>=0.11
-customtkinter>=5.2
+# AUTO-GENERATED from pyproject.toml & uv.lock via scripts/sync_deps.py — DO NOT EDIT MANUALLY.
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+charset-normalizer==3.5.3
+cryptography==51.0.1
+customtkinter==6.0.0
+darkdetect==0.8.0
+et-xmlfile==2.0.0
+numpy==2.2.6 ; python_full_version < '3.11'
+numpy==2.4.6 ; python_full_version == '3.11.*'
+numpy==2.5.5 ; python_full_version >= '3.12'
+openpyxl==3.1.5
+packaging==26.4
+pandas==2.3.3 ; python_full_version < '3.11'
+pandas==3.1.2 ; python_full_version >= '3.11'
+pdfminer-six==20260107
+pdfplumber==0.11.10 ; python_full_version < '3.11'
+pdfplumber==0.11.11 ; python_full_version >= '3.11'
+pillow==12.3.0 ; python_full_version < '3.11'
+pillow==13.0.0 ; python_full_version >= '3.11'
+pycparser==3.11 ; python_full_version < '3.11' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pycparser==3.12 ; python_full_version >= '3.11' and implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pypdfium2==5.16.0
+python-dateutil==3.0.0 ; python_full_version < '3.11'
+python-dateutil==4.0.0 ; python_full_version >= '3.11'
+pytz==2026.6 ; python_full_version < '3.11'
+rapidfuzz==3.14.5 ; python_full_version < '3.11'
+rapidfuzz==4.0.1 ; python_full_version >= '3.11'
+six==1.17.0 ; python_full_version < '3.11'
+typing-extensions==4.16.0 ; python_full_version < '3.11'
+tzdata==2026.6
