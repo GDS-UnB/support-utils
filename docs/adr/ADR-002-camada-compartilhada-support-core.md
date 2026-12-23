@@ -12,3 +12,5 @@ Extrair a infraestrutura transversal para o pacote `support_core/` (`io`, `text`
 ## Consequencias
 - **Positivas:** consistencia de encoding/tipos em todo o repositorio, manutencao em ponto unico e testes centralizados.
 - **Negativas:** exige que scripts executados isoladamente incluam a raiz do repositorio no `sys.path` (ou instalacao editavel `pip install -e .`).
+
+> **Nota histórica:** os caminhos originais foram unificados sob `src/support_utils/core/` (eliminando os `sys.path.insert`) conforme a [ADR-005](ADR-005-layout-src-pacote-unico.md).

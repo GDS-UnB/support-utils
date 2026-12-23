@@ -27,7 +27,7 @@ src/support_utils/reconciler/
 
 ```mermaid
 flowchart TD
-    A["config_reconciliacao.json / CLI"] --> B["ReconciliationFacade"]
+    A["configs/reconciler/*.json / Hub GUI / CLI"] --> B["ReconciliationFacade"]
     B --> C["TabularReaderFactory (.csv / .xlsx)"]
     C --> D["ReconciliationEngine"]
     D --> E["ReferenceIndexBuilder (Referência Oficial Opcional)"]
@@ -123,11 +123,11 @@ Contratos via `typing.Protocol` com métodos únicos ou mínimos:
 | Padrão | Onde aparece | Problema que resolve |
 | --- | --- | --- |
 | **Strategy** | `MatchRule`, `CandidateBlocker`, `InactiveRecordMatcher`, `TabularReader`, `ReportExporter` | Substitui algoritmos de matching, indexação/blocking, leitura e exportação sem `if/elif` rígidos. |
-| **Chain of Responsibility** | `RulePipeline` em [rules.py](reconciliador/rules.py) | Avalia regras em ordem crescente de `priority` com curto-circuito no primeiro match e guarda anti-colisão central. |
+| **Chain of Responsibility** | `RulePipeline` em [rules.py](../../src/support_utils/reconciler/rules.py) | Avalia regras em ordem crescente de `priority` com curto-circuito no primeiro match e guarda anti-colisão central. |
 | **Factory Method + Registry** | `TabularReaderFactory`, `ExporterFactory`, `RuleRegistry` | Resolve e cria estratégias dinamicamente por extensão de arquivo ou catálogo de regras. |
-| **Facade** | `ReconciliationFacade` em [reconciliar.py](reconciliar.py) | Simplifica o uso via `.bat` e CLI escondendo a orquestração interna. |
-| **Value Object (Imutabilidade)** | `TargetRecord`, `CandidateRecord`, `MatchEvaluation` em [models.py](reconciliador/models.py) | Garante segurança entre passadas e uso consistente em conjuntos/dicionários. |
-| **Funções Puras (Funcional)** | [normalizers.py](reconciliador/normalizers.py) | Transformações determinísticas sem efeitos colaterais, altamente testáveis. |
+| **Facade** | `ReconciliationFacade` em [facade.py](../../src/support_utils/reconciler/facade.py) | Simplifica o uso via CLI unificada e Hub Gráfico escondendo a orquestração interna. |
+| **Value Object (Imutabilidade)** | `TargetRecord`, `CandidateRecord`, `MatchEvaluation` em [models.py](../../src/support_utils/reconciler/models.py) | Garante segurança entre passadas e uso consistente em conjuntos/dicionários. |
+| **Funções Puras (Funcional)** | [normalizers.py](../../src/support_utils/reconciler/normalizers.py) | Transformações determinísticas sem efeitos colaterais, altamente testáveis. |
 
 ---
 
@@ -146,8 +146,8 @@ Contratos via `typing.Protocol` com métodos únicos ou mínimos:
 - **Por que:** Preserva zeros à esquerda em CPFs e matrículas (`90000000001`) e impede notação científica.
 
 ### 4.4. Detecção heurística de encoding e delimitador (`CsvTabularReader`)
-- **Como funciona:** Testa `utf-8-sig` e `latin-1`, identificando `,`, `;` ou `\t` via `csv.Sniffer` (com fallback por contagem de separadores na primeira linha).
-- **Por que:** Exportações web usam UTF-8 + `,`, enquanto planilhas salvas no Excel PT-BR usam `latin-1` + `;`.
+- **Como funciona:** Testa em ordem `utf-8-sig → cp1252 → latin-1`, identificando `,`, `;` ou `\t` via `csv.Sniffer` (com fallback por contagem de separadores na primeira linha).
+- **Por que:** Exportações web usam UTF-8 + `,`, enquanto planilhas salvas no Excel PT-BR usam Windows-1252 (`cp1252`) / `latin-1` + `;`.
 
 ### 4.5. Blocking sem perda por Multi-Chave e Bigramas (`MultiKeyBlocker`)
 - **Como funciona:** Antes de rodar as regras `R0`–`R9`, indexa os candidatos em 4 tabelas hash:
@@ -165,12 +165,12 @@ Contratos via `typing.Protocol` com métodos únicos ou mínimos:
 - **Como funciona:** Lookaround negativo `(?<!\d){id}(?!\d)` bidirecional (ID principal no e-mail candidato e vice-versa), com comprimento mínimo de 5 dígitos.
 - **Por que:** Recupera alunos que preencheram CPF ou deixaram o ID vazio mas usam e-mail institucional `MATRICULA@aluno.unb.br`.
 
-### 4.8. Distância de Damerau-Levenshtein (`identifier_distance`)
-- **Como funciona:** Calcula edições mínimas considerando inserção, deleção, substituição e **transposição adjacente**.
+### 4.8. Distância de Damerau-Levenshtein e `StringSimilarityBackend`
+- **Como funciona:** Calcula edições mínimas considerando inserção, deleção, substituição e **transposição adjacente** por meio do protocolo `StringSimilarityBackend` (implementação padrão via `RapidFuzzBackend`, substituível via `set_default_similarity_backend`).
 - **Por que (vs Hamming e Levenshtein):** Erros humanos comuns como inverter dois dígitos (`200012345` vs `200012354`) têm custo 1 em Damerau-Levenshtein (contra 2 no Levenshtein clássico), e inversões de prefixo (`205000123` vs `200050123`) ficam dentro da distância 2.
 
 ### 4.9. Compatibilidade sem conflito (`names_compatible_no_conflict`) e `token_sort_ratio`
-- **Como funciona:** Define dinamicamente `full_rec` (mais tokens) e `short_rec` (menos tokens), exigindo que todo token do lado menor case com o lado maior (`token_matches >= 85`). Em `R8`, usa `fuzz.token_sort_ratio` com verificação do primeiro nome (`>= 78`) e de metade dos sobrenomes (`>= 82`).
+- **Como funciona:** Define dinamicamente `full_rec` (mais tokens) e `short_rec` (menos tokens), exigindo que todo token do lado menor case com o lado maior (`token_matches >= 85`, delegando ao `StringSimilarityBackend`). Em `R8`, usa `token_sort_ratio` com verificação do primeiro nome (`>= 78`) e de metade dos sobrenomes (`>= 82`).
 - **Por que (vs `fuzz.WRatio`):** `WRatio` infla substrings curtas via `partial_ratio`, gerando falsos positivos com sobrenomes distintos.
 
 ### 4.10. Corroboração cruzada Nome + E-mail com filtro de sobrenomes genéricos (`R5` e `R9`)
@@ -178,7 +178,7 @@ Contratos via `typing.Protocol` com métodos únicos ou mínimos:
 - **Por que:** Evita falsos positivos onde um segundo prenome composto somado a um sobrenome genérico no e-mail (ex.: `CLARA BEATRIZ SILVA FONTES` vs `Clara Beatriz` / `beatrizdasilvaficticio@exemplo.local`) enganaria a contagem simples de tokens.
 
 ### 4.11. Consolidação em Duas Passadas (`ReconciliationEngine.reconcile`)
-- **Como funciona:** Na **Passada 1**, registra toda evidência em `Auditoria_Todas_Evidencias` e reivindica em `claimed_active_indices` os candidatos escolhidos com Alta Confiança. Na **Passada 2**, remove candidatos já reivindicados antes de montar `Revisao_Manual`, e consulta `InactiveRecordMatcher` nos inativos apenas para quem ficou sem match.
+- **Como funciona:** Na **Passada 1**, registra toda evidência em `Auditoria_Todas_Evidencias` e reivindica em `claimed_active_indices` os candidatos escolhidos com Alta Confiança. Na **Passada 2**, remove candidatos já reivindicados antes de montar `Revisao_Manual`, e consulta `DefaultInactiveRecordMatcher` (indexado em $O(1)$ por ID, e-mail, dígitos no e-mail e tokens de nome) nos inativos apenas para quem ficou sem match.
 - **Por que:** Impede que um registro já atribuído com certeza a um titular apareça como ruído na fila de revisão manual de outro homônimo parcial, além de preservar múltiplas contas da mesma pessoa sem `drop_duplicates(keep='first')`.
 
 ---

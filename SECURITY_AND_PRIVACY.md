@@ -16,3 +16,10 @@ Este repositorio manipula localmente planilhas com potencial presenca de dados p
 4. Atualize o remoto com `git push --force-with-lease`.
 5. Solicite ao **GitHub Support** (*Removing sensitive data from a repository*) a limpeza de cache dos commits orfaos.
 6. Avise colaboradores para ressincronizarem via `git fetch origin && git reset --hard origin/main`.
+
+## Segurança da Cadeia de Suprimentos (CI)
+
+- **Actions fixadas por SHA-1:** todas as GitHub Actions em [`.github/workflows/ci.yml`](.github/workflows/ci.yml) usam o commit SHA completo de 40 caracteres (previne sequestro de tags mutáveis).
+- **Lockfile e wheels binários:** o CI instala dependências exclusivamente a partir de `uv.lock` com `uv sync --locked --extra dev --no-build` (sem executar `setup.py` de terceiros) e valida sincronismo com `requirements.txt` via `scripts/sync_deps.py --check`.
+- **Auditoria de CVEs:** `scripts/check_audit.py` executa `pip-audit` contra o `requirements.txt` fixo do repositório (falhando o CI para vulnerabilidades corrigíveis e emitindo alerta para CVEs sem patch upstream).
+- **Autenticação OIDC sem segredos:** a análise do SonarCloud utiliza Secretless Analysis (OIDC), sem armazenar `SONAR_TOKEN` de longa duração no repositório.

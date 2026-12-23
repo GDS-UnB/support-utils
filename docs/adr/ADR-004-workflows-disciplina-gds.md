@@ -12,3 +12,5 @@ Criar a camada separada `workflows/disciplina_gds/` contendo `GradingPolicy`, `R
 ## Consequencias
 - **Positivas:** modulos genericos permanecem reutilizaveis por qualquer equipe; regras academicas ficam isoladas, auditaveis e facilmente substituiveis.
 - **Negativas:** adiciona um pacote extra pequeno na raiz (`workflows/`).
+
+> **Nota histórica:** os caminhos originais foram unificados sob `src/support_utils/workflows/disciplina_gds/` conforme a [ADR-005](ADR-005-layout-src-pacote-unico.md).
