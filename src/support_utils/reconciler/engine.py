@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
@@ -158,7 +159,9 @@ class CandidateRecordsLoader:
             return True
         if prio_val > options.valor_minimo_ativo:
             return True
-        return options.valor_minimo_ativo == 0.0 and any(parse_float(row[p]) > 0 for p in pos_act)
+        return math.isclose(options.valor_minimo_ativo, 0.0, abs_tol=1e-9) and any(
+            parse_float(row[p]) > 0 for p in pos_act
+        )
 
     @staticmethod
     def _build_candidate_record(
