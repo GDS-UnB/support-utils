@@ -268,4 +268,3 @@ def test_batch_conversion_reports_composite_subprogress(tmp_path: Path) -> None:
     assert any("PDF 1/2 (a.pdf)" in m for _, _, m in events)
     assert any("PDF 2/2 (b.pdf)" in m for _, _, m in events)
     assert any(t == 200 for _, t, _ in events)
-

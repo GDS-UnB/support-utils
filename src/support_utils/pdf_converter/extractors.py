@@ -49,6 +49,22 @@ class PdfPlumberExtractor:
             if table is not None:
                 yield table
 
+    @staticmethod
+    def _iter_page_extracted_tables(
+        page_idx: int,
+        page: Any,
+        settings: dict[str, Any] | None,
+    ) -> list[ExtractedTable]:
+        tables = page.extract_tables(table_settings=settings) if settings else page.extract_tables()
+        return [
+            ExtractedTable(
+                page_number=page_idx,
+                rows=tuple(tuple(cell for cell in row) for row in table),
+            )
+            for table in (tables or ())
+            if table
+        ]
+
     def iter_tables_single_pass(
         self,
         pdf_path: Path,
@@ -70,14 +86,12 @@ class PdfPlumberExtractor:
                     return
                 if on_page is not None:
                     on_page(page_idx, total_pages)
-                tables = page.extract_tables(table_settings=settings) if settings else page.extract_tables()
-                valid_tables = [t for t in (tables or ()) if t]
-                if not valid_tables:
+                extracted = self._iter_page_extracted_tables(page_idx, page, settings)
+                if not extracted:
                     yield (total_pages, None)
                     continue
-                for table in valid_tables:
-                    frozen_rows = tuple(tuple(cell for cell in row) for row in table)
-                    yield (total_pages, ExtractedTable(page_number=page_idx, rows=frozen_rows))
+                for table in extracted:
+                    yield (total_pages, table)
 
 
 class ExtractorRegistry:

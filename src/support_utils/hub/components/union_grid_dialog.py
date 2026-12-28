@@ -13,6 +13,73 @@ from support_utils.hub.presenters import UnionPresenter
 from support_utils.hub.theme import FONTS, PALETTE
 
 
+def build_position_controls(
+    parent: Any,
+    *,
+    pos: int,
+    total_positions: int,
+    final_name: str,
+    existing_headers: list[str],
+    on_remove: Callable[[int], None],
+    on_move: Callable[[int, int], None],
+    on_name_change: Callable[[int, str], None],
+    order_width: int = 48,
+    name_width: int = 190,
+    btn_width: int = 26,
+    del_width: int = 28,
+) -> None:
+    """Renderiza controles fixos a esquerda (remover, subir, descer, ordem e nome final)."""
+    btn_del = ctk.CTkButton(
+        parent,
+        text="✕",
+        width=del_width,
+        height=26,
+        fg_color=PALETTE["error_bg"],
+        text_color=PALETTE["error_fg"],
+        hover_color="#FECACA",
+        command=lambda p=pos: on_remove(p),
+    )
+    btn_del.pack(side="left", padx=(2, 1))
+    Tooltip(btn_del, "Remover esta posicao (coluna final)")
+
+    btn_up = ctk.CTkButton(
+        parent,
+        text="↑",
+        width=btn_width,
+        height=26,
+        fg_color=PALETTE["neutral_bg"],
+        text_color=PALETTE["text"],
+        hover_color="#CBD5E1",
+        state="normal" if pos > 0 else "disabled",
+        command=lambda p=pos: on_move(p, -1),
+    )
+    btn_up.pack(side="left", padx=1)
+    Tooltip(btn_up, "Mover coluna uma posicao acima")
+
+    btn_dn = ctk.CTkButton(
+        parent,
+        text="↓",
+        width=btn_width,
+        height=26,
+        fg_color=PALETTE["neutral_bg"],
+        text_color=PALETTE["text"],
+        hover_color="#CBD5E1",
+        state="normal" if pos < total_positions - 1 else "disabled",
+        command=lambda p=pos: on_move(p, 1),
+    )
+    btn_dn.pack(side="left", padx=(1, 3))
+    Tooltip(btn_dn, "Mover coluna uma posicao abaixo")
+
+    ctk.CTkLabel(parent, text=f"#{pos + 1}", font=FONTS["body_bold"], width=order_width).pack(
+        side="left", padx=2
+    )
+    name_var = ctk.StringVar(value=final_name)
+    name_var.trace_add("write", lambda *_a, p=pos, v=name_var: on_name_change(p, v.get()))
+    ctk.CTkComboBox(parent, variable=name_var, values=existing_headers, width=name_width).pack(
+        side="left", padx=4
+    )
+
+
 class UnionGridEditorDialog(ctk.CTkToplevel):
     """Tela dedicada ao Passo 2 exibindo todas as planilhas lado a lado sem limite visual."""
 
@@ -81,7 +148,9 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
             anchor="w",
         ).pack(fill="x", padx=18, pady=(8, 4))
 
-        container = ctk.CTkFrame(self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1)
+        container = ctk.CTkFrame(
+            self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1
+        )
         container.pack(fill="both", expand=True, padx=18, pady=(0, 16))
         container.grid_rowconfigure(0, weight=1)
         container.grid_columnconfigure(0, weight=1)
@@ -150,57 +219,15 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
         row_f = ctk.CTkFrame(self._grid_inner, fg_color="transparent")
         row_f.pack(fill="x", padx=10, pady=2)
 
-        btn_del = ctk.CTkButton(
+        build_position_controls(
             row_f,
-            text="✕",
-            width=28,
-            height=26,
-            fg_color=PALETTE["error_bg"],
-            text_color=PALETTE["error_fg"],
-            hover_color="#FECACA",
-            command=lambda p=pos: self._remove_position(p),
-        )
-        btn_del.pack(side="left", padx=(4, 2))
-        Tooltip(btn_del, "Remover esta posicao (coluna final)")
-
-        btn_up = ctk.CTkButton(
-            row_f,
-            text="↑",
-            width=26,
-            height=26,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-            state="normal" if pos > 0 else "disabled",
-            command=lambda p=pos: self._move_position(p, -1),
-        )
-        btn_up.pack(side="left", padx=2)
-        Tooltip(btn_up, "Mover coluna uma posicao acima")
-
-        btn_dn = ctk.CTkButton(
-            row_f,
-            text="↓",
-            width=26,
-            height=26,
-            fg_color=PALETTE["neutral_bg"],
-            text_color=PALETTE["text"],
-            hover_color="#CBD5E1",
-            state="normal" if pos < total_positions - 1 else "disabled",
-            command=lambda p=pos: self._move_position(p, 1),
-        )
-        btn_dn.pack(side="left", padx=(2, 4))
-        Tooltip(btn_dn, "Mover coluna uma posicao abaixo")
-
-        ctk.CTkLabel(row_f, text=f"#{pos + 1}", font=FONTS["body_bold"], width=48).pack(
-            side="left", padx=4
-        )
-        name_var = ctk.StringVar(value=final_name)
-        name_var.trace_add(
-            "write",
-            lambda *_a, p=pos, v=name_var: self._presenter.set_final_column_name(p, v.get()),
-        )
-        ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, width=190).pack(
-            side="left", padx=4
+            pos=pos,
+            total_positions=total_positions,
+            final_name=final_name,
+            existing_headers=existing_headers,
+            on_remove=self._remove_position,
+            on_move=self._move_position,
+            on_name_change=self._presenter.set_final_column_name,
         )
 
         for tbl in ok_tables:
@@ -225,9 +252,7 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
 
         ok_tables = [t for t in self._presenter.state.tables if not t.error]
         total_pos = len(self._presenter.state.final_columns)
-        self._summary_lbl.configure(
-            text=f"{len(ok_tables)} planilha(s)  |  {total_pos} coluna(s) final(is)"
-        )
+        self._summary_lbl.configure(text=f"{len(ok_tables)} planilha(s)  |  {total_pos} coluna(s) final(is)")
         if not ok_tables:
             ctk.CTkLabel(
                 self._grid_inner,

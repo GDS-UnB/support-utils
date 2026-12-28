@@ -9,6 +9,7 @@ from typing import Any
 import customtkinter as ctk
 
 from support_utils.hub.components import PreviewTable, Tooltip, UnionGridEditorDialog
+from support_utils.hub.components.union_grid_dialog import build_position_controls
 from support_utils.hub.presenters import FriendlyError, UnionPresenter
 from support_utils.hub.theme import FONTS, PALETTE
 from support_utils.hub.views.base_view import BaseModuleView
@@ -288,6 +289,59 @@ class UnionView(BaseModuleView):
         ).pack(side="right")
         return ok_tables[start:end]
 
+    def _build_inline_header(self, visible_tables: list[Any]) -> None:
+        hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
+        hdr.pack(fill="x", pady=(0, 4))
+        ctk.CTkLabel(hdr, text="Acoes", font=FONTS["small"], width=88).pack(side="left", padx=2)
+        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=44).pack(side="left", padx=2)
+        ctk.CTkLabel(hdr, text="Nome final (escolha ou digite)", font=FONTS["small"], width=165).pack(
+            side="left", padx=4
+        )
+        for tbl in visible_tables:
+            key = tbl.label or tbl.path.name
+            lbl = ctk.CTkLabel(hdr, text=key[:18], font=FONTS["small"], width=130)
+            lbl.pack(side="left", padx=4)
+            Tooltip(lbl, f"{key}\n{tbl.row_count} linha(s)")
+
+    def _build_inline_row(
+        self,
+        pos: int,
+        final_name: str,
+        total_pos: int,
+        visible_tables: list[Any],
+        existing_headers: list[str],
+    ) -> None:
+        row_f = ctk.CTkFrame(self._grid_container, fg_color="transparent")
+        row_f.pack(fill="x", pady=2)
+        build_position_controls(
+            row_f,
+            pos=pos,
+            total_positions=total_pos,
+            final_name=final_name,
+            existing_headers=existing_headers,
+            on_remove=self._remove_position,
+            on_move=self._move_position,
+            on_name_change=self._on_final_name_change,
+            order_width=44,
+            name_width=165,
+            btn_width=24,
+            del_width=26,
+        )
+        for tbl in visible_tables:
+            key = tbl.label or tbl.path.name
+            bindings = self._presenter.state.file_bindings.get(key, [])
+            cur = bindings[pos] if pos < len(bindings) else None
+            col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
+            cb = ctk.CTkComboBox(
+                row_f,
+                variable=col_var,
+                values=[self.BLANK_LABEL, *tbl.headers],
+                width=130,
+                state="readonly",
+                command=lambda val, fn=key, p=pos: self._on_binding_change(fn, p, val),
+            )
+            cb.pack(side="left", padx=4)
+
     def _rebuild_grid(self) -> None:
         for child in self._grid_container.winfo_children():
             child.destroy()
@@ -312,91 +366,10 @@ class UnionView(BaseModuleView):
         if self._presenter.state.final_columns and not self._val_col_var.get():
             self._val_col_var.set(self._presenter.state.final_columns[0])
 
-        hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
-        hdr.pack(fill="x", pady=(0, 4))
-        ctk.CTkLabel(hdr, text="Acoes", font=FONTS["small"], width=88).pack(side="left", padx=2)
-        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=44).pack(side="left", padx=2)
-        ctk.CTkLabel(hdr, text="Nome final (escolha ou digite)", font=FONTS["small"], width=165).pack(
-            side="left", padx=4
-        )
-        for tbl in visible_tables:
-            key = tbl.label or tbl.path.name
-            lbl = ctk.CTkLabel(hdr, text=key[:18], font=FONTS["small"], width=130)
-            lbl.pack(side="left", padx=4)
-            Tooltip(lbl, f"{key}\n{tbl.row_count} linha(s)")
-
+        self._build_inline_header(visible_tables)
         total_pos = len(self._presenter.state.final_columns)
         for pos, final_name in enumerate(self._presenter.state.final_columns):
-            row_f = ctk.CTkFrame(self._grid_container, fg_color="transparent")
-            row_f.pack(fill="x", pady=2)
-
-            btn_del = ctk.CTkButton(
-                row_f,
-                text="✕",
-                width=26,
-                height=26,
-                fg_color=PALETTE["error_bg"],
-                text_color=PALETTE["error_fg"],
-                hover_color="#FECACA",
-                command=lambda p=pos: self._remove_position(p),
-            )
-            btn_del.pack(side="left", padx=(2, 1))
-            Tooltip(btn_del, "Remover esta posicao (coluna final)")
-
-            btn_up = ctk.CTkButton(
-                row_f,
-                text="↑",
-                width=24,
-                height=26,
-                fg_color=PALETTE["neutral_bg"],
-                text_color=PALETTE["text"],
-                hover_color="#CBD5E1",
-                state="normal" if pos > 0 else "disabled",
-                command=lambda p=pos: self._move_position(p, -1),
-            )
-            btn_up.pack(side="left", padx=1)
-            Tooltip(btn_up, "Mover coluna acima")
-
-            btn_dn = ctk.CTkButton(
-                row_f,
-                text="↓",
-                width=24,
-                height=26,
-                fg_color=PALETTE["neutral_bg"],
-                text_color=PALETTE["text"],
-                hover_color="#CBD5E1",
-                state="normal" if pos < total_pos - 1 else "disabled",
-                command=lambda p=pos: self._move_position(p, 1),
-            )
-            btn_dn.pack(side="left", padx=(1, 3))
-            Tooltip(btn_dn, "Mover coluna abaixo")
-
-            ctk.CTkLabel(row_f, text=f"#{pos + 1}", font=FONTS["body_bold"], width=44).pack(
-                side="left", padx=2
-            )
-            name_var = ctk.StringVar(value=final_name)
-            name_var.trace_add(
-                "write",
-                lambda *_a, p=pos, v=name_var: self._on_final_name_change(p, v.get()),
-            )
-            ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, width=165).pack(
-                side="left", padx=4
-            )
-
-            for tbl in visible_tables:
-                key = tbl.label or tbl.path.name
-                bindings = self._presenter.state.file_bindings.get(key, [])
-                cur = bindings[pos] if pos < len(bindings) else None
-                col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
-                cb = ctk.CTkComboBox(
-                    row_f,
-                    variable=col_var,
-                    values=[self.BLANK_LABEL, *tbl.headers],
-                    width=130,
-                    state="readonly",
-                    command=lambda val, fn=key, p=pos: self._on_binding_change(fn, p, val),
-                )
-                cb.pack(side="left", padx=4)
+            self._build_inline_row(pos, final_name, total_pos, visible_tables, existing_headers)
 
     def _on_final_name_change(self, pos: int, value: str) -> None:
         self._presenter.set_final_column_name(pos, value)

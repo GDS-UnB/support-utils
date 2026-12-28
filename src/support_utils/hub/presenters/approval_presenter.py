@@ -182,6 +182,29 @@ class ApprovalPresenter:
             "pendentes": sum(1 for d in self.decisions if d.decision == "PENDENTE"),
         }
 
+    def _find_row_by_digits_key(self, actual_key: str, clean_k: str) -> pd.Series | None:
+        if not clean_k:
+            return None
+        for pos in range(len(self.base_df)):
+            if clean_digits(self.base_df.iloc[pos][actual_key]) == clean_k:
+                return self.base_df.iloc[pos]
+        return None
+
+    def _find_row_by_name(self, target_name: str) -> pd.Series | None:
+        if not target_name:
+            return None
+        name_col = next(
+            (str(c) for c in self.base_df.columns if normalize_col_label(c) in ("nome", "nome completo")),
+            None,
+        )
+        if not name_col:
+            return None
+        norm_target = normalize_name(target_name)
+        for pos in range(len(self.base_df)):
+            if normalize_name(self.base_df.iloc[pos][name_col]) == norm_target:
+                return self.base_df.iloc[pos]
+        return None
+
     def _find_base_row(
         self,
         key_column: str,
@@ -194,21 +217,10 @@ class ApprovalPresenter:
         actual_key = norm_cols.get(normalize_col_label(key_column))
         if actual_key is None:
             return None
-        clean_k = clean_digits(target_key)
-        if clean_k:
-            for pos in range(len(self.base_df)):
-                if clean_digits(self.base_df.iloc[pos][actual_key]) == clean_k:
-                    return self.base_df.iloc[pos]
-        name_col = next(
-            (str(c) for c in self.base_df.columns if normalize_col_label(c) in ("nome", "nome completo")),
-            None,
-        )
-        if name_col and target_name:
-            norm_target = normalize_name(target_name)
-            for pos in range(len(self.base_df)):
-                if normalize_name(self.base_df.iloc[pos][name_col]) == norm_target:
-                    return self.base_df.iloc[pos]
-        return None
+        by_key = self._find_row_by_digits_key(actual_key, clean_digits(target_key))
+        if by_key is not None:
+            return by_key
+        return self._find_row_by_name(target_name)
 
     def _build_update_preview(
         self,

@@ -39,6 +39,22 @@ class ReconcilePresenter:
             return "Escolha a pasta onde o relatorio sera salvo."
         return None
 
+    def _read_table_step(
+        self,
+        path_str: str,
+        label: str,
+        on_progress: Callable[[int, int, str], None] | None,
+        cancel_event: threading.Event | None,
+    ) -> Any:
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+        if on_progress is not None:
+            on_progress(0, 1, f"Lendo {label}...")
+        df = self._reader.read(Path(path_str))
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+        return df
+
     def run(
         self,
         principal_path: str,
@@ -67,25 +83,13 @@ class ReconcilePresenter:
             cfg["opcoes"]["filtrar_candidatos_ativos"] = filter_active
             cfg["opcoes"]["buscar_em_inativos_quando_sem_match"] = filter_active
 
-        if on_progress is not None:
-            on_progress(0, 1, "Lendo Base Principal...")
-        df_p = self._reader.read(Path(principal_path))
-        if cancel_event is not None and cancel_event.is_set():
-            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
-
-        if on_progress is not None:
-            on_progress(0, 1, "Lendo Base Candidata...")
-        df_c = self._reader.read(Path(candidate_path))
-        if cancel_event is not None and cancel_event.is_set():
-            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
-
-        df_r = None
-        if reference_path.strip():
-            if on_progress is not None:
-                on_progress(0, 1, "Lendo Lista Oficial anti-colisao...")
-            df_r = self._reader.read(Path(reference_path))
-            if cancel_event is not None and cancel_event.is_set():
-                raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+        df_p = self._read_table_step(principal_path, "Base Principal", on_progress, cancel_event)
+        df_c = self._read_table_step(candidate_path, "Base Candidata", on_progress, cancel_event)
+        df_r = (
+            self._read_table_step(reference_path, "Lista Oficial anti-colisao", on_progress, cancel_event)
+            if reference_path.strip()
+            else None
+        )
 
         result = self._engine.reconcile(
             df_p,

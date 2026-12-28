@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from support_utils.hub.presenters import (
     ApprovalPresenter,
@@ -300,7 +301,9 @@ def test_task_runner_queued_thread_and_process_workers(tmp_path: Path) -> None:
     p_csv = tmp_path / "p.csv"
     c_csv = tmp_path / "c.csv"
     p_csv.write_text("matricula,nome,email\n200000001,Ana,ana@exemplo.local\n", encoding="utf-8-sig")
-    c_csv.write_text("matricula,nome,email,nota_parcial_10\n200000001,Ana,ana@exemplo.local,8.9\n", encoding="utf-8-sig")
+    c_csv.write_text(
+        "matricula,nome,email,nota_parcial_10\n200000001,Ana,ana@exemplo.local,8.9\n", encoding="utf-8-sig"
+    )
     q_rec: queue.Queue[object] = queue.Queue()
     ev_rec = threading.Event()
     run_reconcile_worker(
@@ -343,8 +346,6 @@ def test_task_runner_queued_thread_and_process_workers(tmp_path: Path) -> None:
 
 
 def test_union_presenter_homonyms_and_approval_decision_detail(tmp_path: Path) -> None:
-    import pytest
-
     dir_a = tmp_path / "evt_a"
     dir_b = tmp_path / "evt_b"
     dir_a.mkdir()
@@ -390,7 +391,9 @@ def test_union_presenter_homonyms_and_approval_decision_detail(tmp_path: Path) -
         )
     ]
 
-    detail = ap.get_decision_detail(0, key_column="matricula", target_column="NotaFinal", source_column="nota_parcial_10")
+    detail = ap.get_decision_detail(
+        0, key_column="matricula", target_column="NotaFinal", source_column="nota_parcial_10"
+    )
     assert detail.id_differs is True
     assert detail.name_differs is False
     assert detail.email_differs is True
@@ -505,5 +508,3 @@ def test_workers_success_error_cancel_and_reconcile_gds_preset(
         use_gds_sr_preset=True,
     )
     assert rec_res.stats["confirmados_total"] == 1
-
-

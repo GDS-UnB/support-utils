@@ -157,7 +157,9 @@ class PdfConversionEngine:
         def _sub_progress(page_step: int, page_total: int, page_msg: str) -> None:
             ratio = max(0.0, min(1.0, page_step / max(page_total, 1)))
             overall_step = (file_idx - 1) * 100 + int(100 * ratio)
-            on_progress(overall_step, overall_total, f"PDF {file_idx}/{total_files} ({filename}) — {page_msg}")
+            on_progress(
+                overall_step, overall_total, f"PDF {file_idx}/{total_files} ({filename}) — {page_msg}"
+            )
 
         return _sub_progress
 

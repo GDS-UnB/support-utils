@@ -356,6 +356,49 @@ def _combined_score(
     return score
 
 
+def _hungarian_find_next_col(
+    i0: int,
+    n_cols: int,
+    cost: list[list[float]],
+    u: list[float],
+    v: list[float],
+    minv: list[float],
+    used: list[bool],
+    way: list[int],
+    col_zero: int,
+) -> tuple[float, int]:
+    delta = math.inf
+    j1 = 0
+    for j in range(1, n_cols + 1):
+        if used[j]:
+            continue
+        cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+        if cur < minv[j]:
+            minv[j] = cur
+            way[j] = col_zero
+        if minv[j] < delta:
+            delta = minv[j]
+            j1 = j
+    return delta, j1
+
+
+def _hungarian_update_potentials(
+    n_cols: int,
+    delta: float,
+    p: list[int],
+    u: list[float],
+    v: list[float],
+    minv: list[float],
+    used: list[bool],
+) -> None:
+    for j in range(n_cols + 1):
+        if used[j]:
+            u[p[j]] += delta
+            v[j] -= delta
+        else:
+            minv[j] -= delta
+
+
 def _hungarian_augment(
     row_idx: int,
     n_cols: int,
@@ -371,25 +414,8 @@ def _hungarian_augment(
     used = [False] * (n_cols + 1)
     while True:
         used[col_zero] = True
-        i0 = p[col_zero]
-        delta = math.inf
-        j1 = 0
-        for j in range(1, n_cols + 1):
-            if used[j]:
-                continue
-            cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
-            if cur < minv[j]:
-                minv[j] = cur
-                way[j] = col_zero
-            if minv[j] < delta:
-                delta = minv[j]
-                j1 = j
-        for j in range(n_cols + 1):
-            if used[j]:
-                u[p[j]] += delta
-                v[j] -= delta
-            else:
-                minv[j] -= delta
+        delta, j1 = _hungarian_find_next_col(p[col_zero], n_cols, cost, u, v, minv, used, way, col_zero)
+        _hungarian_update_potentials(n_cols, delta, p, u, v, minv, used)
         col_zero = j1
         if p[col_zero] == 0:
             break
@@ -531,6 +557,61 @@ class HybridSchemaAligner:
                 profiles.append(None)
         return profiles
 
+    @staticmethod
+    def _append_new_group(
+        groups: list[_ColumnGroup],
+        col: str,
+        prof: ColumnProfile | None,
+        pos_norm: float,
+    ) -> int:
+        prof_list: list[ColumnProfile] = [prof] if prof is not None else []
+        groups.append(_ColumnGroup(headers=[col], profiles=prof_list, positions=[pos_norm]))
+        return len(groups) - 1
+
+    def _init_groups(
+        self,
+        headers: Sequence[str],
+        profiles: Sequence[ColumnProfile | None],
+        groups: list[_ColumnGroup],
+    ) -> dict[int, str]:
+        denom = max(len(headers) - 1, 1)
+        file_map: dict[int, str] = {}
+        for idx, col in enumerate(headers):
+            grp_idx = self._append_new_group(groups, col, profiles[idx], idx / denom)
+            file_map[grp_idx] = col
+        return file_map
+
+    def _match_file_to_groups(
+        self,
+        headers: Sequence[str],
+        profiles: Sequence[ColumnProfile | None],
+        groups: list[_ColumnGroup],
+    ) -> dict[int, str]:
+        denom = max(len(headers) - 1, 1)
+        weights = [
+            [self._column_to_group_score(col, idx / denom, profiles[idx], grp) for grp in groups]
+            for idx, col in enumerate(headers)
+        ]
+        file_map: dict[int, str] = {}
+        matched_cols: set[int] = set()
+        for col_idx, grp_idx in hungarian_max_assignment(weights):
+            if weights[col_idx][grp_idx] < self._threshold:
+                continue
+            col = headers[col_idx]
+            groups[grp_idx].headers.append(col)
+            prof = profiles[col_idx]
+            if prof is not None:
+                groups[grp_idx].profiles.append(prof)
+            groups[grp_idx].positions.append(col_idx / denom)
+            file_map[grp_idx] = col
+            matched_cols.add(col_idx)
+
+        for col_idx, col in enumerate(headers):
+            if col_idx not in matched_cols:
+                grp_idx = self._append_new_group(groups, col, profiles[col_idx], col_idx / denom)
+                file_map[grp_idx] = col
+        return file_map
+
     def align(
         self,
         headers_by_file: Mapping[str, Sequence[str]],
@@ -545,57 +626,16 @@ class HybridSchemaAligner:
         bindings_idx: dict[str, dict[int, str]] = {}
 
         for fname, headers in headers_by_file.items():
-            file_map: dict[int, str] = {}
             profiles = self._extract_file_profiles(fname, headers, samples_by_file)
-            denom = max(len(headers) - 1, 1)
-
             if not groups:
-                for idx, col in enumerate(headers):
-                    prof = profiles[idx]
-                    prof_list: list[ColumnProfile] = [prof] if prof is not None else []
-                    groups.append(
-                        _ColumnGroup(headers=[col], profiles=prof_list, positions=[idx / denom])
-                    )
-                    file_map[len(groups) - 1] = col
-                bindings_idx[fname] = file_map
-                continue
-
-            weights = [
-                [
-                    self._column_to_group_score(col, idx / denom, profiles[idx], grp)
-                    for grp in groups
-                ]
-                for idx, col in enumerate(headers)
-            ]
-            matched_cols: set[int] = set()
-            for col_idx, grp_idx in hungarian_max_assignment(weights):
-                if weights[col_idx][grp_idx] >= self._threshold:
-                    col = headers[col_idx]
-                    groups[grp_idx].headers.append(col)
-                    prof = profiles[col_idx]
-                    if prof is not None:
-                        groups[grp_idx].profiles.append(prof)
-                    groups[grp_idx].positions.append(col_idx / denom)
-                    file_map[grp_idx] = col
-                    matched_cols.add(col_idx)
-
-            for col_idx, col in enumerate(headers):
-                if col_idx in matched_cols:
-                    continue
-                prof = profiles[col_idx]
-                unmatched_profs: list[ColumnProfile] = [prof] if prof is not None else []
-                groups.append(
-                    _ColumnGroup(headers=[col], profiles=unmatched_profs, positions=[col_idx / denom])
-                )
-                file_map[len(groups) - 1] = col
-
-            bindings_idx[fname] = file_map
+                bindings_idx[fname] = self._init_groups(headers, profiles, groups)
+            else:
+                bindings_idx[fname] = self._match_file_to_groups(headers, profiles, groups)
 
         raw_names = [_choose_group_name(grp.headers, self._alias_map) for grp in groups]
         final_names = _deduplicate_final_names(raw_names)
         num_groups = len(groups)
         file_bindings = {
-            fname: tuple(bindings_idx[fname].get(gi) for gi in range(num_groups))
-            for fname in headers_by_file
+            fname: tuple(bindings_idx[fname].get(gi) for gi in range(num_groups)) for fname in headers_by_file
         }
         return PositionalUnionPlan(final_columns=final_names, file_bindings=file_bindings)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import multiprocessing
 import queue
 import threading
@@ -228,11 +229,9 @@ class TaskRunner:
             self._process.join(timeout=0.3)
             self._process = None
         if self._event_queue is not None and hasattr(self._event_queue, "close"):
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 self._event_queue.close()
                 if hasattr(self._event_queue, "join_thread"):
                     self._event_queue.join_thread()
-            except (OSError, ValueError):
-                pass
         self._event_queue = None
         self._thread = None

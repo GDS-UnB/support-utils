@@ -237,7 +237,9 @@ def test_hybrid_aligner_abbreviations_veto_and_content_promotion(tmp_path: Path)
     )
 
     # 1. Abreviação por truncamento + perfil compativel (Mat. == Matricula 9d)
-    df_a = pd.DataFrame({"Matrícula": ["211034567", "221098765"], "Data de Nascimento": ["01/02/2000", "03/04/2001"]})
+    df_a = pd.DataFrame(
+        {"Matrícula": ["211034567", "221098765"], "Data de Nascimento": ["01/02/2000", "03/04/2001"]}
+    )
     df_b = pd.DataFrame({"Mat.": ["201011122", "231044455"], "Dt. Nasc.": ["05/06/2002", "07/08/1999"]})
     plan_ok = suggest_positional_union(
         {"a.csv": list(df_a.columns), "b.csv": list(df_b.columns)},
@@ -308,4 +310,3 @@ def test_hybrid_aligner_abbreviations_veto_and_content_promotion(tmp_path: Path)
     res = UnificationEngine().unify_files([fa, fb])
     assert len(res.valid_df) == 2
     assert set(res.valid_df["ORIGEM"]) == {labels[fa], labels[fb]}
-

@@ -47,7 +47,11 @@ class DecisionDetailDialog(ctk.CTkToplevel):
 
     def _build_header(self, detail: DecisionDetail) -> None:
         card = ctk.CTkFrame(
-            self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1, corner_radius=10
+            self,
+            fg_color=PALETTE["surface"],
+            border_color=PALETTE["border"],
+            border_width=1,
+            corner_radius=10,
         )
         card.pack(fill="x", padx=18, pady=(16, 10))
 
@@ -103,7 +107,11 @@ class DecisionDetailDialog(ctk.CTkToplevel):
 
     def _build_comparison_card(self, detail: DecisionDetail) -> None:
         card = ctk.CTkFrame(
-            self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1, corner_radius=10
+            self,
+            fg_color=PALETTE["surface"],
+            border_color=PALETTE["border"],
+            border_width=1,
+            corner_radius=10,
         )
         card.pack(fill="x", padx=18, pady=(0, 10))
 
@@ -163,7 +171,11 @@ class DecisionDetailDialog(ctk.CTkToplevel):
 
     def _build_update_preview_card(self, detail: DecisionDetail) -> None:
         card = ctk.CTkFrame(
-            self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1, corner_radius=10
+            self,
+            fg_color=PALETTE["surface"],
+            border_color=PALETTE["border"],
+            border_width=1,
+            corner_radius=10,
         )
         card.pack(fill="x", padx=18, pady=(0, 10))
         ctk.CTkLabel(
@@ -191,7 +203,11 @@ class DecisionDetailDialog(ctk.CTkToplevel):
 
     def _build_extra_fields_card(self, detail: DecisionDetail) -> None:
         card = ctk.CTkFrame(
-            self, fg_color=PALETTE["surface"], border_color=PALETTE["border"], border_width=1, corner_radius=10
+            self,
+            fg_color=PALETTE["surface"],
+            border_color=PALETTE["border"],
+            border_width=1,
+            corner_radius=10,
         )
         card.pack(fill="both", expand=True, padx=18, pady=(0, 8))
         ctk.CTkLabel(

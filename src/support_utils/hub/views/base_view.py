@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import tkinter as tk
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from tkinter import filedialog
@@ -231,10 +233,8 @@ class BaseModuleView(ctk.CTkScrollableFrame):
 
     def _cancel_poll(self) -> None:
         if self._poll_job is not None:
-            try:
+            with contextlib.suppress(tk.TclError):
                 self.after_cancel(self._poll_job)
-            except Exception:
-                pass
             self._poll_job = None
 
     def run_background_task(
