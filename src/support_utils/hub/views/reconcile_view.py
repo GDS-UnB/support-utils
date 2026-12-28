@@ -8,6 +8,7 @@ from typing import Any
 
 import customtkinter as ctk
 
+from support_utils.hub.components import Tooltip
 from support_utils.hub.presenters import FriendlyError, ReconcilePresenter
 from support_utils.hub.presenters.workers import run_reconcile_worker
 from support_utils.hub.theme import PALETTE
@@ -34,6 +35,18 @@ class ReconcileView(BaseModuleView):
                 "• Base Principal: tabela de partida (ex: alunos com SR ou lista de presenca).\n"
                 "• Base Candidata: onde o sistema procura correspondencias (ex: Metabase ou lista oficial).\n"
                 "• Lista Oficial: opcional — impede associar por engano a matricula de outra pessoa matriculada.\n\n"
+                "Opcoes de execucao:\n"
+                "• Priorizar apenas candidatos ativos (valor/nota > 0):\n"
+                "  O que faz: foca o cruzamento principal em registros com nota/pontuacao maior que zero e "
+                "envia cadastros zerados ou inativos para verificacao secundaria ('Registro Inativo Localizado').\n"
+                "  Quando marcar: planilhas com nota, pontuacao ou atividade numerica (evita ruido de contas vazias).\n"
+                "  Quando deixar desmarcado: listas gerais sem coluna de nota/pontuacao (ex: listas de presenca).\n\n"
+                "• Usar preset Disciplina GDS (SR x Metabase):\n"
+                "  O que faz: aplica o mapeamento pronto da disciplina GDS/UnB (matricula/matricula_limpa, "
+                "NotaFinal, nota_parcial_100, nota_parcial_10, qtd_quizzes_realizados, semanas_reportadas, "
+                "total_reportes) e ATIVA automaticamente a priorizacao de candidatos ativos por nota ou atividade no app.\n"
+                "  Quando marcar: cruzamento de alunos com SR no SIGAA x exportacao do Metabase.\n"
+                "  Quando deixar desmarcado: cruzamento generico entre outras planilhas.\n\n"
                 "Ao terminar, voce pode abrir o relatorio Excel completo ou clicar em 'Aprovar e corrigir base' "
                 "para ja gerar a tabela final corrigida."
             ),
@@ -65,13 +78,29 @@ class ReconcileView(BaseModuleView):
         opts = ctk.CTkFrame(card, fg_color="transparent")
         opts.pack(fill="x", padx=16, pady=(10, 14))
         self._filter_active_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
+        self._saved_filter_active = False
+        self._filter_active_chk = ctk.CTkCheckBox(
             opts, text="Priorizar apenas candidatos ativos (valor/nota > 0)", variable=self._filter_active_var
-        ).pack(side="left", padx=(0, 16))
+        )
+        self._filter_active_chk.pack(side="left", padx=(0, 16))
+        Tooltip(
+            self._filter_active_chk,
+            "Prioriza registros com nota/valor > 0 no cruzamento principal e envia cadastros zerados para "
+            "verificacao secundaria. Deixe desmarcado em listas sem coluna de nota (ex: presenca).",
+        )
         self._gds_preset_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(
-            opts, text="Usar preset Disciplina GDS (SR x Metabase)", variable=self._gds_preset_var
-        ).pack(side="left")
+        self._gds_preset_chk = ctk.CTkCheckBox(
+            opts,
+            text="Usar preset Disciplina GDS (SR x Metabase)",
+            variable=self._gds_preset_var,
+            command=self._on_gds_preset_toggle,
+        )
+        self._gds_preset_chk.pack(side="left")
+        Tooltip(
+            self._gds_preset_chk,
+            "Aplica o mapeamento pronto da disciplina GDS/UnB (NotaFinal, nota_parcial_100/10, quizzes e "
+            "reportes) e ativa automaticamente a priorizacao de candidatos ativos.",
+        )
 
         action_row = self.build_action_bar(
             run_text="Executar reconciliacao",
@@ -90,6 +119,15 @@ class ReconcileView(BaseModuleView):
             width=195,
         )
         self._approve_btn.pack(side="right", padx=(0, 10))
+
+    def _on_gds_preset_toggle(self) -> None:
+        if self._gds_preset_var.get():
+            self._saved_filter_active = self._filter_active_var.get()
+            self._filter_active_var.set(True)
+            self._filter_active_chk.configure(state="disabled")
+        else:
+            self._filter_active_var.set(self._saved_filter_active)
+            self._filter_active_chk.configure(state="normal")
 
     def _refresh_state(self) -> None:
         if self._run_btn is not None:
