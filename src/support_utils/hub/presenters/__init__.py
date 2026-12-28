@@ -7,7 +7,7 @@ from .base import FriendlyError, TaskEvent, TaskRunner, translate_exception
 from .gds_presenter import GdsPresenter
 from .pdf_presenter import PdfPresenter
 from .reconcile_presenter import ReconcilePresenter
-from .union_presenter import UnionPresenter
+from .union_presenter import UnionPresenter, parse_order_input
 
 __all__ = [
     "ApprovalPresenter",
@@ -19,5 +19,6 @@ __all__ = [
     "TaskEvent",
     "TaskRunner",
     "UnionPresenter",
+    "parse_order_input",
     "translate_exception",
 ]
