@@ -8,14 +8,8 @@ import pandas as pd
 
 from support_utils.core.text import normalize_col_label
 
+from .aligner import ColumnAligner, HybridSchemaAligner
 from .models import PositionalUnionPlan
-
-COMMON_SYNONYM_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("NOME", ("nome", "nome completo", "nome_completo", "aluno", "nome do aluno", "participante")),
-    ("MATRICULA", ("matricula", "matrícula", "ra", "n da matricula", "no da matricula")),
-    ("EMAIL", ("email", "e-mail", "endereco de e-mail", "endereço de e-mail")),
-    ("ORIGEM", ("origem", "arquivo_origem", "arquivo origem")),
-)
 
 
 class ColumnMapper:
@@ -116,37 +110,11 @@ def apply_positional_union(
     return pd.concat(frames, ignore_index=True)
 
 
-def _canonical_group(col_name: str) -> str:
-    norm = normalize_col_label(col_name)
-    for canonical, aliases in COMMON_SYNONYM_GROUPS:
-        if norm == normalize_col_label(canonical) or any(
-            norm == normalize_col_label(alias) for alias in aliases
-        ):
-            return canonical
-    return norm.upper() if norm else col_name.strip().upper()
-
-
-def suggest_positional_union(headers_by_file: Mapping[str, Sequence[str]]) -> PositionalUnionPlan:
-    """Sugere automaticamente um alinhamento posicional inicial com base em cabecalhos parecidos."""
-    if not headers_by_file:
-        return PositionalUnionPlan(final_columns=(), file_bindings={})
-
-    ordered_groups: list[str] = []
-    seen_groups: set[str] = set()
-    file_group_maps: dict[str, dict[str, str]] = {}
-
-    for fname, headers in headers_by_file.items():
-        gmap: dict[str, str] = {}
-        for col in headers:
-            grp = _canonical_group(col)
-            if grp not in gmap:
-                gmap[grp] = col
-            if grp not in seen_groups:
-                seen_groups.add(grp)
-                ordered_groups.append(grp)
-        file_group_maps[fname] = gmap
-
-    bindings: dict[str, tuple[str | None, ...]] = {
-        fname: tuple(file_group_maps[fname].get(grp) for grp in ordered_groups) for fname in headers_by_file
-    }
-    return PositionalUnionPlan(final_columns=tuple(ordered_groups), file_bindings=bindings)
+def suggest_positional_union(
+    headers_by_file: Mapping[str, Sequence[str]],
+    samples_by_file: Mapping[str, pd.DataFrame] | None = None,
+    aligner: ColumnAligner | None = None,
+) -> PositionalUnionPlan:
+    """Sugere alinhamento posicional inteligente (lexico + perfil de dados + Hungaro 1-para-1)."""
+    strategy = aligner or HybridSchemaAligner()
+    return strategy.align(headers_by_file, samples_by_file=samples_by_file)  # type: ignore[return-value]

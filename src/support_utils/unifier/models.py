@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
@@ -10,6 +12,23 @@ import pandas as pd
 ReadErrorPolicy = Literal["interromper", "registrar_e_continuar"]
 DeduplicationMode = Literal["nenhuma", "manter_primeiro", "manter_ultimo"]
 OutputFormat = Literal["xlsx", "csv", "ambos"]
+
+
+def build_unique_file_labels(paths: Sequence[Path]) -> dict[Path, str]:
+    """Gera rotulos unicos por arquivo, desambiguando homonimos com a pasta pai."""
+    resolved_paths = [Path(p) for p in paths]
+    name_counts: dict[str, int] = {}
+    for p in resolved_paths:
+        name_counts[p.name] = name_counts.get(p.name, 0) + 1
+
+    labels: dict[Path, str] = {}
+    used_counts: dict[str, int] = {}
+    for p in resolved_paths:
+        base_label = f"{p.parent.name}/{p.name}" if name_counts[p.name] > 1 and p.parent.name else p.name
+        occ = used_counts.get(base_label, 0) + 1
+        used_counts[base_label] = occ
+        labels[p] = base_label if occ == 1 else f"{base_label} #{occ}"
+    return labels
 
 
 @dataclass(frozen=True)
