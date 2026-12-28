@@ -28,6 +28,8 @@ Bem-vindo ao portal tecnico do repositorio **`support-utils`** (Guardiões da Sa
 - [ADR-003: Hub Grafico Unificado em MVP + Bootstrap Unico](adr/ADR-003-hub-gui-bootstrap-unico.md)
 - [ADR-004: Isolamento da Disciplina GDS em `workflows/disciplina_gds/`](adr/ADR-004-workflows-disciplina-gds.md)
 - [ADR-005: Migracao para Layout PEP 517 `src/support_utils/` e Lockfile Unificado](adr/ADR-005-layout-src-pacote-unico.md)
+- [ADR-006: Isolamento de Tarefas Pesadas em Processo Filho e Fila Segura no Hub](adr/ADR-006-isolamento-processos-fila-hub.md)
+- [ADR-007: Alinhamento Hibrido Multi-Sinal (`ColumnAligner`) no Unificador](adr/ADR-007-alinhamento-hibrido-schema-matching.md)
 
 ## 5. Seguranca, Privacidade e Conformidade
 - [Politica de Seguranca e Privacidade (LGPD)](../SECURITY_AND_PRIVACY.md)

@@ -6,7 +6,7 @@
   - `DefaultInactiveRecordMatcher` indexado em O(1).
   - `engine.py` decomposto em metodos de baixa complexidade cognitiva com `itertuples`, `on_progress` e `cancel_event`.
   - `exporters.py` reutiliza `StyledExcelWriter.style_worksheet` de `support_utils.core.io`.
-  - `applier.py` (`ReviewDecisionApplier`): aplica aprovacoes em lote e decisoes manuais sobre a tabela base original, bloqueando dupla aprovacao conflitante e gerando `Auditoria_Alteracoes`.
+  - `applier.py` (`ReviewDecisionApplier`): aplica aprovacoes em lote e decisoes manuais sobre a tabela base original, bloqueando dupla aprovacao conflitante e gerando `Auditoria_Alteracoes`. Na GUI (`ApprovalView`), `ApprovalPresenter.get_decision_detail` alimenta o pop-up comparativo Original × Proposta (`DecisionDetailDialog`).
 - **CLI unificada:** `python -m support_utils reconciliar --aplicar-revisao <relatorio.xlsx> --base <tabela.csv> --chave-base matricula --atualizar-colunas NotaFinal=nota_parcial_10`.
 - **Configs e presets:** `configs/reconciler/`.
 - **Detalhes algorítmicos:** consulte [`reconciliador-algoritmos.md`](reconciliador-algoritmos.md).

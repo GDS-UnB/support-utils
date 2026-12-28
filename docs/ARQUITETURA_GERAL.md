@@ -52,6 +52,8 @@ flowchart TD
 | Escrita tabular | `support_utils.core.io.TabularWriter` | `TabularWriterFactory` | `StyledExcelWriter`, `CsvTabularWriter` (BOM), `JsonWriter` | `xlsxwriter`, `parquet` |
 | Extracao de PDF | `support_utils.pdf_converter.PdfTableExtractor` | `ExtractorRegistry` | `PdfPlumberExtractor` | `pymupdf` (`fitz`), `camelot`, `docling`, OCR |
 | Validacao de colunas | `support_utils.unifier.FieldValidator` | `ValidatorRegistry` | `RegexFullMatchValidator`, presets, `AllowedValuesValidator` | `pandera`, `pydantic` |
+| Alinhamento de colunas (UNION) | `support_utils.unifier.ColumnAligner` | Injetavel em `suggest_positional_union` / `UnionPresenter` | `HybridSchemaAligner` (lexico + perfil + Hungaro 1-para-1) | Aliases JSON externos, embeddings |
+| Execucao assincrona no Hub | `TaskRunner` + workers de modulo | `BaseModuleView.run_background_task` | `multiprocessing` (`spawn`) + `Queue` + polling sob demanda | Qt signals (`PySide6`), fila web |
 | Deduplicacao | `support_utils.unifier.DeduplicationStrategy` | Injetavel no engine | `NoDeduplication`, `KeyDeduplication` | Fuzzy dedup |
 | Similaridade textual | `support_utils.reconciler.StringSimilarityBackend` | `get/set_default_similarity_backend` | `RapidFuzzBackend` | `jellyfish`, stdlib, embeddings |
 | Regras de matching | `support_utils.reconciler.MatchRule` | `RuleRegistry` | Regras `R0`–`R9` | Regras customizadas (`R10+`) |
