@@ -508,3 +508,49 @@ def test_workers_success_error_cancel_and_reconcile_gds_preset(
         use_gds_sr_preset=True,
     )
     assert rec_res.stats["confirmados_total"] == 1
+
+
+def test_union_presenter_parse_order_reorder_and_undo(tmp_path: Path) -> None:
+    from support_utils.hub.presenters import parse_order_input
+
+    assert parse_order_input("1", 3) == 0
+    assert parse_order_input("#3", 3) == 2
+    assert parse_order_input(" 2 ", 3) == 1
+    assert parse_order_input("0", 3) is None
+    assert parse_order_input("5", 3) is None
+    assert parse_order_input("abc", 3) is None
+    assert parse_order_input("", 3) is None
+    assert parse_order_input("1", 0) is None
+
+    e1 = tmp_path / "u1.csv"
+    e2 = tmp_path / "u2.csv"
+    e1.write_text("COL_A,COL_B,COL_C\n1,2,3\n", encoding="utf-8-sig")
+    e2.write_text("COL_A,COL_B,COL_C\n4,5,6\n", encoding="utf-8-sig")
+
+    presenter = UnionPresenter()
+    presenter.load_files([e1, e2])
+    assert presenter.can_undo is False
+    assert presenter.undo() is False
+
+    # Reordenar mesma posicao ou fora da faixa retorna False
+    assert presenter.reorder_column_position(1, 1) is False
+    assert presenter.reorder_column_position(-1, 1) is False
+    assert presenter.reorder_column_position(0, 9) is False
+
+    # Mover 2 -> 0
+    assert presenter.reorder_column_position(2, 0) is True
+    assert presenter.state.final_columns == ["COL C", "COL A", "COL B"]
+    assert presenter.state.file_bindings["u1.csv"] == ["COL_C", "COL_A", "COL_B"]
+    assert presenter.can_undo is True
+
+    # Mover 0 -> 2
+    assert presenter.reorder_column_position(0, 2) is True
+    assert presenter.state.final_columns == ["COL A", "COL B", "COL C"]
+    assert presenter.undo() is True
+    assert presenter.state.final_columns == ["COL C", "COL A", "COL B"]
+
+    # Desfazer remocao
+    presenter.remove_column_position(1)
+    assert presenter.state.final_columns == ["COL C", "COL B"]
+    assert presenter.undo() is True
+    assert presenter.state.final_columns == ["COL C", "COL A", "COL B"]
