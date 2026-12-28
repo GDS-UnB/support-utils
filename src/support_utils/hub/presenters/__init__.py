@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .approval_presenter import ApprovalPresenter
+from .approval_presenter import ApprovalPresenter, DecisionDetail
 from .base import FriendlyError, TaskEvent, TaskRunner, translate_exception
 from .gds_presenter import GdsPresenter
 from .pdf_presenter import PdfPresenter
@@ -11,6 +11,7 @@ from .union_presenter import UnionPresenter
 
 __all__ = [
     "ApprovalPresenter",
+    "DecisionDetail",
     "FriendlyError",
     "GdsPresenter",
     "PdfPresenter",
