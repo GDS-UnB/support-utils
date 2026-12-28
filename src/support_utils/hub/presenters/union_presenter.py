@@ -12,6 +12,7 @@ import pandas as pd
 
 from support_utils.core.io import TabularReaderFactory
 from support_utils.unifier import (
+    ColumnAligner,
     OutputFormat,
     PositionalUnionPlan,
     UnificationEngine,
@@ -19,6 +20,7 @@ from support_utils.unifier import (
     UnificationResult,
     ValidationRuleSpec,
     apply_positional_union,
+    build_unique_file_labels,
     export_unification_result,
     get_preset_labels,
     suggest_positional_union,
@@ -34,6 +36,7 @@ class LoadedTableInfo:
     row_count: int
     df_sample: pd.DataFrame
     error: str = ""
+    label: str = ""
 
 
 @dataclass
@@ -62,9 +65,11 @@ class UnionPresenter:
         return get_preset_labels()
 
     def load_files(self, paths: Sequence[Path]) -> list[LoadedTableInfo]:
+        labels = build_unique_file_labels(paths)
         loaded: list[LoadedTableInfo] = []
         for p in paths:
             path = Path(p)
+            label = labels[path]
             try:
                 df = self._reader_factory.read(path)
                 loaded.append(
@@ -72,7 +77,8 @@ class UnionPresenter:
                         path=path,
                         headers=[str(c) for c in df.columns],
                         row_count=len(df),
-                        df_sample=df.head(5),
+                        df_sample=df.head(50),
+                        label=label,
                     )
                 )
             except Exception as exc:
@@ -83,16 +89,18 @@ class UnionPresenter:
                         row_count=0,
                         df_sample=pd.DataFrame(),
                         error=str(exc),
+                        label=label,
                     )
                 )
         self.state.tables = loaded
         self.auto_align()
         return loaded
 
-    def auto_align(self) -> PositionalUnionPlan:
+    def auto_align(self, aligner: ColumnAligner | None = None) -> PositionalUnionPlan:
         ok_tables = [t for t in self.state.tables if not t.error]
-        headers_map = {t.path.name: t.headers for t in ok_tables}
-        plan = suggest_positional_union(headers_map)
+        headers_map = {(t.label or t.path.name): t.headers for t in ok_tables}
+        samples_map = {(t.label or t.path.name): t.df_sample for t in ok_tables}
+        plan = suggest_positional_union(headers_map, samples_by_file=samples_map, aligner=aligner)
         self.state.final_columns = list(plan.final_columns)
         self.state.file_bindings = {k: list(v) for k, v in plan.file_bindings.items()}
         return plan
@@ -164,7 +172,7 @@ class UnionPresenter:
 
     def build_preview(self, include_origin: bool = True) -> pd.DataFrame:
         plan = self.build_plan()
-        samples = {t.path.name: t.df_sample for t in self.state.tables if not t.error}
+        samples = {(t.label or t.path.name): t.df_sample.head(5) for t in self.state.tables if not t.error}
         return apply_positional_union(samples, plan, include_origin=include_origin).head(15)
 
     def execute(

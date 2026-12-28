@@ -8,7 +8,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.hub.components import PreviewTable
+from support_utils.hub.components import PreviewTable, Tooltip, UnionGridEditorDialog
 from support_utils.hub.presenters import FriendlyError, UnionPresenter
 from support_utils.hub.theme import FONTS, PALETTE
 from support_utils.hub.views.base_view import BaseModuleView
@@ -18,24 +18,27 @@ class UnionView(BaseModuleView):
     """Permite escolher multiplas tabelas, alinhar colunas por ordem e definir nomes finais."""
 
     BLANK_LABEL = "[Em branco]"
+    INLINE_PAGE_SIZE = 3
 
     def __init__(self, master: Any) -> None:
         super().__init__(master)
         self._presenter = UnionPresenter()
         self._preset_labels = self._presenter.available_presets()
         self._label_to_preset = {lbl: key for key, lbl in self._preset_labels.items()}
+        self._page_offset = 0
 
         self.build_header(
             title="Juntar Planilhas (UNION estilo PowerBI)",
             subtitle="Empilhe varias tabelas (1a coluna com 1a, 2a com 2a) e escolha o nome final de cada coluna.",
             help_title="Juntar Planilhas (UNION estilo PowerBI)",
             help_text=(
-                "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados.\n"
+                "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados (sem limite fixo de arquivos).\n"
                 "2. Na grade, cada linha (#1, #2...) representa uma coluna final do arquivo unido.\n"
-                "   • A unificacao ocorre pela ordem: 1a coluna com 1a, 2a com 2a.\n"
-                "   • Em 'Nome final', escolha um dos nomes existentes ou digite um nome novo.\n"
-                "   • Se algum arquivo nao tiver determinada coluna, selecione '[Em branco]'.\n"
-                "3. Clique em 'Unificar planilhas'. O arquivo sera salvo sem alterar os originais."
+                "   • 'Auto-alinhar parecidas' combina nomes, abreviacoes (ex: 'Mat.' / 'Dt. Nasc.') e perfil dos dados.\n"
+                "   • Use '✕' para remover uma posicao e '↑'/'↓' para mudar a ordem (fixos a esquerda).\n"
+                "   • Se houver mais de 3 arquivos, navegue com '◀ / ▶' ou clique em 'Expandir grade' para ver todos lado a lado.\n"
+                "   • Em 'Nome final', escolha um nome existente ou digite um novo. Use '[Em branco]' se o arquivo nao tiver a coluna.\n"
+                "3. Clique em 'Unificar planilhas'. Os arquivos originais nunca sao alterados."
             ),
         )
 
@@ -88,7 +91,21 @@ class UnionView(BaseModuleView):
             command=self._auto_align,
             fg_color=PALETTE["accent"],
             hover_color="#1D4ED8",
-        ).pack(side="right")
+        ).pack(side="right", padx=(6, 0))
+        self._expand_btn = ctk.CTkButton(
+            s2_head,
+            text="Expandir grade",
+            width=150,
+            command=self._open_expanded_grid,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="disabled",
+        )
+        self._expand_btn.pack(side="right")
+
+        self._pager_bar = ctk.CTkFrame(step2, fg_color="transparent")
+        self._pager_bar.pack(fill="x", padx=16, pady=(0, 4))
 
         self._grid_container = ctk.CTkFrame(step2, fg_color="transparent")
         self._grid_container.pack(fill="x", padx=16, pady=(0, 10))
@@ -190,6 +207,7 @@ class UnionView(BaseModuleView):
         )
         if loaded and not self._out_var.get().strip():
             self._out_var.set(str(loaded[0].path.parent / "consolidado_output"))
+        self._page_offset = 0
         self._rebuild_grid()
         self._refresh_preview()
         self._refresh_run_button()
@@ -208,12 +226,79 @@ class UnionView(BaseModuleView):
         self._rebuild_grid()
         self._refresh_preview()
 
+    def _move_position(self, pos: int, direction: int) -> None:
+        self._presenter.move_column_position(pos, direction)
+        self._rebuild_grid()
+        self._refresh_preview()
+
+    def _shift_page(self, delta: int) -> None:
+        ok_count = sum(1 for t in self._presenter.state.tables if not t.error)
+        max_offset = max(0, ok_count - self.INLINE_PAGE_SIZE)
+        self._page_offset = max(0, min(max_offset, self._page_offset + delta))
+        self._rebuild_grid()
+
+    def _open_expanded_grid(self) -> None:
+        def _after_close() -> None:
+            self._rebuild_grid()
+            self._refresh_preview()
+            self._refresh_run_button()
+
+        UnionGridEditorDialog(self, self._presenter, on_close=_after_close)
+
+    def _render_pager(self, ok_count: int) -> list[Any]:
+        for child in self._pager_bar.winfo_children():
+            child.destroy()
+        ok_tables = [t for t in self._presenter.state.tables if not t.error]
+        if ok_count <= self.INLINE_PAGE_SIZE:
+            self._page_offset = 0
+            return ok_tables
+
+        max_offset = max(0, ok_count - self.INLINE_PAGE_SIZE)
+        self._page_offset = max(0, min(max_offset, self._page_offset))
+        start = self._page_offset
+        end = min(ok_count, start + self.INLINE_PAGE_SIZE)
+
+        ctk.CTkLabel(
+            self._pager_bar,
+            text=f"Mostrando arquivos {start + 1}–{end} de {ok_count}",
+            font=FONTS["small"],
+            text_color=PALETTE["text_muted"],
+        ).pack(side="left")
+        ctk.CTkButton(
+            self._pager_bar,
+            text="Proximo ▶",
+            width=90,
+            height=24,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="normal" if end < ok_count else "disabled",
+            command=lambda: self._shift_page(self.INLINE_PAGE_SIZE),
+        ).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(
+            self._pager_bar,
+            text="◀ Anterior",
+            width=90,
+            height=24,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="normal" if start > 0 else "disabled",
+            command=lambda: self._shift_page(-self.INLINE_PAGE_SIZE),
+        ).pack(side="right")
+        return ok_tables[start:end]
+
     def _rebuild_grid(self) -> None:
         for child in self._grid_container.winfo_children():
             child.destroy()
 
         ok_tables = [t for t in self._presenter.state.tables if not t.error]
+        self._expand_btn.configure(
+            text=f"Expandir grade ({len(ok_tables)} arq.)" if ok_tables else "Expandir grade",
+            state="normal" if ok_tables else "disabled",
+        )
         if not ok_tables:
+            self._render_pager(0)
             ctk.CTkLabel(
                 self._grid_container,
                 text="Nenhum arquivo valido carregado.",
@@ -221,6 +306,7 @@ class UnionView(BaseModuleView):
             ).pack(anchor="w", pady=6)
             return
 
+        visible_tables = self._render_pager(len(ok_tables))
         existing_headers = self._presenter.all_existing_headers()
         self._val_col_combo.configure(values=list(self._presenter.state.final_columns))
         if self._presenter.state.final_columns and not self._val_col_var.get():
@@ -228,57 +314,89 @@ class UnionView(BaseModuleView):
 
         hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
         hdr.pack(fill="x", pady=(0, 4))
-        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=55).pack(side="left", padx=4)
-        ctk.CTkLabel(hdr, text="Nome final (escolha ou digite)", font=FONTS["small"], width=190).pack(
+        ctk.CTkLabel(hdr, text="Acoes", font=FONTS["small"], width=88).pack(side="left", padx=2)
+        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=44).pack(side="left", padx=2)
+        ctk.CTkLabel(hdr, text="Nome final (escolha ou digite)", font=FONTS["small"], width=165).pack(
             side="left", padx=4
         )
-        for tbl in ok_tables[:4]:
-            ctk.CTkLabel(hdr, text=tbl.path.name[:20], font=FONTS["small"], width=145).pack(
-                side="left", padx=4
-            )
-        if len(ok_tables) > 4:
-            ctk.CTkLabel(hdr, text=f"+{len(ok_tables) - 4} arq.", font=FONTS["small"]).pack(
-                side="left", padx=4
-            )
+        for tbl in visible_tables:
+            key = tbl.label or tbl.path.name
+            lbl = ctk.CTkLabel(hdr, text=key[:18], font=FONTS["small"], width=130)
+            lbl.pack(side="left", padx=4)
+            Tooltip(lbl, f"{key}\n{tbl.row_count} linha(s)")
 
+        total_pos = len(self._presenter.state.final_columns)
         for pos, final_name in enumerate(self._presenter.state.final_columns):
             row_f = ctk.CTkFrame(self._grid_container, fg_color="transparent")
             row_f.pack(fill="x", pady=2)
 
-            ctk.CTkLabel(row_f, text=f"#{pos + 1}", font=FONTS["body_bold"], width=55).pack(
-                side="left", padx=4
+            btn_del = ctk.CTkButton(
+                row_f,
+                text="✕",
+                width=26,
+                height=26,
+                fg_color=PALETTE["error_bg"],
+                text_color=PALETTE["error_fg"],
+                hover_color="#FECACA",
+                command=lambda p=pos: self._remove_position(p),
+            )
+            btn_del.pack(side="left", padx=(2, 1))
+            Tooltip(btn_del, "Remover esta posicao (coluna final)")
+
+            btn_up = ctk.CTkButton(
+                row_f,
+                text="↑",
+                width=24,
+                height=26,
+                fg_color=PALETTE["neutral_bg"],
+                text_color=PALETTE["text"],
+                hover_color="#CBD5E1",
+                state="normal" if pos > 0 else "disabled",
+                command=lambda p=pos: self._move_position(p, -1),
+            )
+            btn_up.pack(side="left", padx=1)
+            Tooltip(btn_up, "Mover coluna acima")
+
+            btn_dn = ctk.CTkButton(
+                row_f,
+                text="↓",
+                width=24,
+                height=26,
+                fg_color=PALETTE["neutral_bg"],
+                text_color=PALETTE["text"],
+                hover_color="#CBD5E1",
+                state="normal" if pos < total_pos - 1 else "disabled",
+                command=lambda p=pos: self._move_position(p, 1),
+            )
+            btn_dn.pack(side="left", padx=(1, 3))
+            Tooltip(btn_dn, "Mover coluna abaixo")
+
+            ctk.CTkLabel(row_f, text=f"#{pos + 1}", font=FONTS["body_bold"], width=44).pack(
+                side="left", padx=2
             )
             name_var = ctk.StringVar(value=final_name)
             name_var.trace_add(
                 "write",
                 lambda *_a, p=pos, v=name_var: self._on_final_name_change(p, v.get()),
             )
-            ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, width=190).pack(
+            ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, width=165).pack(
                 side="left", padx=4
             )
 
-            for tbl in ok_tables[:4]:
-                cur = self._presenter.state.file_bindings.get(tbl.path.name, [])[pos]
+            for tbl in visible_tables:
+                key = tbl.label or tbl.path.name
+                bindings = self._presenter.state.file_bindings.get(key, [])
+                cur = bindings[pos] if pos < len(bindings) else None
                 col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
                 cb = ctk.CTkComboBox(
                     row_f,
                     variable=col_var,
                     values=[self.BLANK_LABEL, *tbl.headers],
-                    width=145,
+                    width=130,
                     state="readonly",
-                    command=lambda val, fn=tbl.path.name, p=pos: self._on_binding_change(fn, p, val),
+                    command=lambda val, fn=key, p=pos: self._on_binding_change(fn, p, val),
                 )
                 cb.pack(side="left", padx=4)
-
-            ctk.CTkButton(
-                row_f,
-                text="✕",
-                width=30,
-                fg_color=PALETTE["error_bg"],
-                text_color=PALETTE["error_fg"],
-                hover_color="#FECACA",
-                command=lambda p=pos: self._remove_position(p),
-            ).pack(side="right", padx=4)
 
     def _on_final_name_change(self, pos: int, value: str) -> None:
         self._presenter.set_final_column_name(pos, value)
