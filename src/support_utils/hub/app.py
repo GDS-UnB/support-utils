@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 from typing import Any
 
 import customtkinter as ctk
@@ -144,6 +145,7 @@ class SupportHubApp(ctk.CTk):
 
 
 def main(argv: list[str] | None = None) -> int:
+    multiprocessing.freeze_support()
     parser = argparse.ArgumentParser(description="Hub Grafico Unificado do support-utils.")
     parser.add_argument(
         "--aba",

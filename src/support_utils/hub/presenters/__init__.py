@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .approval_presenter import ApprovalPresenter
-from .base import FriendlyError, TaskRunner, translate_exception
+from .base import FriendlyError, TaskEvent, TaskRunner, translate_exception
 from .gds_presenter import GdsPresenter
 from .pdf_presenter import PdfPresenter
 from .reconcile_presenter import ReconcilePresenter
@@ -15,6 +15,7 @@ __all__ = [
     "GdsPresenter",
     "PdfPresenter",
     "ReconcilePresenter",
+    "TaskEvent",
     "TaskRunner",
     "UnionPresenter",
     "translate_exception",

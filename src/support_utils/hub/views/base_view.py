@@ -11,12 +11,14 @@ import customtkinter as ctk
 
 from support_utils.core.os_utils import open_path_cross_platform
 from support_utils.hub.components import ErrorCard, HelpDialog, ProgressPanel
-from support_utils.hub.presenters import FriendlyError, TaskRunner
+from support_utils.hub.presenters import FriendlyError, TaskEvent, TaskRunner
 from support_utils.hub.theme import FONTS, PALETTE, SPACING
 
 
 class BaseModuleView(ctk.CTkScrollableFrame):
     """Fornece cabecalho, cards, seletores de arquivo/pasta, barra de acao e tratamento de erro."""
+
+    POLL_INTERVAL_MS = 50
 
     def __init__(self, master: Any) -> None:
         super().__init__(master, fg_color=PALETTE["bg"])
@@ -28,6 +30,10 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         self._open_btn: ctk.CTkButton | None = None
         self._progress: ProgressPanel | None = None
         self._status_lbl: ctk.CTkLabel | None = None
+        self._poll_job: str | None = None
+        self._on_task_done: Callable[[Any], None] | None = None
+        self._on_task_error: Callable[[FriendlyError], None] | None = None
+        self._on_task_cancelled: Callable[[str], None] | None = None
 
     def build_header(self, title: str, subtitle: str, help_title: str, help_text: str) -> None:
         """Renderiza titulo, botao de ajuda e subtitulo no topo da view."""
@@ -222,3 +228,75 @@ class BaseModuleView(ctk.CTkScrollableFrame):
     def open_last_output(self) -> None:
         if self._last_output:
             open_path_cross_platform(Path(self._last_output))
+
+    def _cancel_poll(self) -> None:
+        if self._poll_job is not None:
+            try:
+                self.after_cancel(self._poll_job)
+            except Exception:
+                pass
+            self._poll_job = None
+
+    def run_background_task(
+        self,
+        *,
+        start_message: str,
+        on_done: Callable[[Any], None],
+        on_error: Callable[[FriendlyError], None],
+        on_cancelled: Callable[[str], None] | None = None,
+        thread_fn: Callable[[Callable[[int, int, str], None], Any], Any] | None = None,
+        process_worker: Callable[..., None] | None = None,
+        process_kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        """Executa tarefa em thread ou processo filho e drena eventos na thread principal."""
+        self._cancel_poll()
+        self._on_task_done = on_done
+        self._on_task_error = on_error
+        self._on_task_cancelled = on_cancelled
+
+        if self._progress is not None:
+            self._progress.start(start_message)
+
+        if process_worker is not None:
+            self._runner.run_in_process(process_worker, process_kwargs or {})
+        elif thread_fn is not None:
+            self._runner.run_queued_thread(thread_fn)
+        else:
+            raise ValueError("Informe process_worker ou thread_fn para run_background_task.")
+
+        self._poll_job = self.after(self.POLL_INTERVAL_MS, self._poll_runner)
+
+    def _handle_terminal_event(self, event: TaskEvent) -> None:
+        self._cancel_poll()
+        self._runner.cleanup()
+        if event.kind == "done" and self._on_task_done is not None:
+            self._on_task_done(event.payload)
+        elif event.kind == "error" and self._on_task_error is not None:
+            self._on_task_error(event.payload)
+        elif event.kind == "cancelled":
+            msg = event.message or "Operacao cancelada pelo usuario."
+            if self._on_task_cancelled is not None:
+                self._on_task_cancelled(msg)
+            elif self._progress is not None:
+                self._progress.finish(msg, ok=False, cancelled=True)
+
+    def _poll_runner(self) -> None:
+        self._poll_job = None
+        if not self.winfo_exists():
+            self._runner.cleanup()
+            return
+
+        events = self._runner.poll_events()
+        progress_events = [ev for ev in events if ev.kind == "progress"]
+        if progress_events and self._progress is not None:
+            for ev in progress_events[:-1]:
+                self._progress.append_log_only(ev.message)
+            last = progress_events[-1]
+            self._progress.update_progress(last.step, last.total, last.message)
+
+        terminal = next((ev for ev in events if ev.kind in ("done", "error", "cancelled")), None)
+        if terminal is not None:
+            self._handle_terminal_event(terminal)
+            return
+
+        self._poll_job = self.after(self.POLL_INTERVAL_MS, self._poll_runner)

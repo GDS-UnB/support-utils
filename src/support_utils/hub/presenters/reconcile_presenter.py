@@ -67,9 +67,25 @@ class ReconcilePresenter:
             cfg["opcoes"]["filtrar_candidatos_ativos"] = filter_active
             cfg["opcoes"]["buscar_em_inativos_quando_sem_match"] = filter_active
 
+        if on_progress is not None:
+            on_progress(0, 1, "Lendo Base Principal...")
         df_p = self._reader.read(Path(principal_path))
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+
+        if on_progress is not None:
+            on_progress(0, 1, "Lendo Base Candidata...")
         df_c = self._reader.read(Path(candidate_path))
-        df_r = self._reader.read(Path(reference_path)) if reference_path.strip() else None
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
+
+        df_r = None
+        if reference_path.strip():
+            if on_progress is not None:
+                on_progress(0, 1, "Lendo Lista Oficial anti-colisao...")
+            df_r = self._reader.read(Path(reference_path))
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Reconciliacao cancelada pelo usuario.")
 
         result = self._engine.reconcile(
             df_p,
@@ -79,8 +95,12 @@ class ReconcilePresenter:
             on_progress=on_progress,
             cancel_event=cancel_event,
         )
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Reconciliacao cancelada pelo usuario.")
         fname = report_name.strip() or "Reconciliacao_Bases.xlsx"
         if "." not in Path(fname).name:
             fname += ".xlsx"
+        if on_progress is not None:
+            on_progress(1, 1, f"Gerando relatorio Excel '{fname}'...")
         saved = self._exporter.export(result, Path(output_dir) / fname)
         return result, saved

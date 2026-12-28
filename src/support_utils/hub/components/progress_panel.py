@@ -11,7 +11,7 @@ from support_utils.hub.theme import FONTS, PALETTE
 
 
 class ProgressPanel(ctk.CTkFrame):
-    """Mostra o andamento real de operacoes em worker thread sem congelar a tela."""
+    """Mostra o andamento real de operacoes sem congelar a tela (com modo indeterminado)."""
 
     def __init__(self, master: Any, on_cancel: Callable[[], None] | None = None) -> None:
         super().__init__(
@@ -23,6 +23,7 @@ class ProgressPanel(ctk.CTkFrame):
         )
         self._on_cancel = on_cancel
         self._log_visible = False
+        self._indeterminate = False
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=14, pady=(10, 4))
@@ -68,10 +69,21 @@ class ProgressPanel(ctk.CTkFrame):
 
         self._log_box = ctk.CTkTextbox(self, height=90, font=FONTS["mono"])
 
+    def _stop_indeterminate(self) -> None:
+        if self._indeterminate:
+            self._bar.stop()
+            self._bar.configure(mode="determinate")
+            self._indeterminate = False
+
+    def _clear_log(self) -> None:
+        self._log_box.configure(state="normal")
+        self._log_box.delete("1.0", "end")
+        self._log_box.configure(state="disabled")
+
     def _handle_cancel(self) -> None:
         if self._on_cancel is not None:
             self._cancel_btn.configure(state="disabled")
-            self._status_lbl.configure(text="Cancelando operacao...")
+            self._status_lbl.configure(text="Cancelando operacao...", text_color=PALETTE["warning_fg"])
             self._on_cancel()
 
     def _toggle_log(self) -> None:
@@ -85,20 +97,41 @@ class ProgressPanel(ctk.CTkFrame):
             self._log_visible = True
 
     def start(self, message: str = "Processando...") -> None:
+        self._clear_log()
+        self._stop_indeterminate()
         self._status_lbl.configure(text=message, text_color=PALETTE["primary"])
-        self._bar.set(0.05)
+        self._bar.configure(mode="indeterminate")
+        self._bar.start()
+        self._indeterminate = True
         self._cancel_btn.configure(state="normal")
         self._append_log(message)
 
-    def update_progress(self, step: int, total: int, message: str) -> None:
-        frac = max(0.0, min(1.0, step / max(total, 1)))
-        self._bar.set(frac)
-        self._status_lbl.configure(text=message)
-        self._append_log(message)
+    def append_log_only(self, message: str) -> None:
+        """Registra mensagem intermediaria no log sem repintar a barra (coalescing)."""
+        if message:
+            self._append_log(message)
 
-    def finish(self, message: str, ok: bool = True) -> None:
+    def update_progress(self, step: int, total: int, message: str, *, log: bool = True) -> None:
+        if total > 0 and step > 0:
+            self._stop_indeterminate()
+            frac = max(0.0, min(1.0, step / total))
+            self._bar.set(frac)
+            pct = int(round(frac * 100))
+            self._status_lbl.configure(text=f"{pct}% — {message}", text_color=PALETTE["primary"])
+        else:
+            self._status_lbl.configure(text=message, text_color=PALETTE["primary"])
+        if log and message:
+            self._append_log(message)
+
+    def finish(self, message: str, ok: bool = True, *, cancelled: bool = False) -> None:
+        self._stop_indeterminate()
         self._bar.set(1.0 if ok else 0.0)
-        color = PALETTE["success_fg"] if ok else PALETTE["error_fg"]
+        if cancelled:
+            color = PALETTE["warning_fg"]
+        elif ok:
+            color = PALETTE["success_fg"]
+        else:
+            color = PALETTE["error_fg"]
         self._status_lbl.configure(text=message, text_color=color)
         self._cancel_btn.configure(state="disabled")
         self._append_log(message)

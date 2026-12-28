@@ -313,8 +313,6 @@ class UnionView(BaseModuleView):
             self._run_btn.configure(state="disabled")
         if self._open_btn is not None:
             self._open_btn.configure(state="disabled")
-        if self._progress is not None:
-            self._progress.start("Unificando planilhas...")
 
         out_dir = self._out_var.get()
         fmt = self._format_var.get()
@@ -322,26 +320,29 @@ class UnionView(BaseModuleView):
         preset_key = self._label_to_preset.get(self._preset_var.get(), "")
         val_col = self._val_col_var.get()
 
-        def _work(cancel_event: Any) -> Any:
+        def _work(on_progress: Any, cancel_event: Any) -> Any:
             return self._presenter.execute(
                 output_dir=out_dir,
                 output_format=fmt,
                 include_origin=include_origin,
                 validation_preset=preset_key,
                 validation_column=val_col,
-                on_progress=lambda s, t, m: (
-                    self.after(0, self._progress.update_progress, s, t, m)
-                    if self._progress is not None
-                    else None
-                ),
+                on_progress=on_progress,
                 cancel_event=cancel_event,
             )
 
-        self._runner.run_async(
-            _work,
-            lambda payload: self.after(0, self._on_done, payload),
-            lambda ferr: self.after(0, self._on_error, ferr),
+        self.run_background_task(
+            start_message="Unificando planilhas...",
+            thread_fn=_work,
+            on_done=self._on_done,
+            on_error=self._on_error,
+            on_cancelled=self._on_cancelled,
         )
+
+    def _on_cancelled(self, message: str) -> None:
+        self._refresh_run_button()
+        if self._progress is not None:
+            self._progress.finish(message, ok=False, cancelled=True)
 
     def _on_done(self, payload: Any) -> None:
         result, written = payload
