@@ -247,3 +247,263 @@ def test_union_presenter_add_remove_auto_align_and_pdf_presenter_convert(tmp_pat
     closing_res, closing_path = g.apply_and_export(ClosingOptions(), tmp_path / "gds_final.xlsx")
     assert closing_res.stats["arredondamentos_aplicados"] == 1
     assert closing_path.exists()
+
+
+def test_task_runner_queued_thread_and_process_workers(tmp_path: Path) -> None:
+    import queue
+    import threading
+    import time
+
+    from support_utils.hub.presenters.workers import run_pdf_conversion_worker, run_reconcile_worker
+
+    # 1. Queued thread: progress + done
+    runner = TaskRunner()
+    runner.run_queued_thread(lambda prog, _c: (prog(1, 2, "metade"), prog(2, 2, "fim"), "ok")[-1])
+    events = []
+    for _ in range(40):
+        events.extend(runner.poll_events())
+        if any(e.kind == "done" for e in events):
+            break
+        time.sleep(0.05)
+    assert any(e.kind == "progress" and e.message == "metade" for e in events)
+    assert any(e.kind == "done" and e.payload == "ok" for e in events)
+    runner.cleanup()
+
+    # 2. Queued thread: error
+    runner.run_queued_thread(lambda _p, _c: (_ for _ in ()).throw(ValueError("falha teste")))
+    err_events = []
+    for _ in range(40):
+        err_events.extend(runner.poll_events())
+        if any(e.kind == "error" for e in err_events):
+            break
+        time.sleep(0.05)
+    assert any(e.kind == "error" for e in err_events)
+    runner.cleanup()
+
+    # 3. Direct worker coverage (deterministic, in-process queues)
+    q_pdf: queue.Queue[object] = queue.Queue()
+    ev_pdf = threading.Event()
+    run_pdf_conversion_worker(
+        input_path=str(tmp_path / "missing.pdf"),
+        output_dir="",
+        output_format="csv",
+        strategy="default",
+        deduplicate_headers=True,
+        event_queue=q_pdf,
+        cancel_event=ev_pdf,
+    )
+    pdf_items = []
+    while not q_pdf.empty():
+        pdf_items.append(q_pdf.get_nowait())
+    assert any(getattr(x, "kind", "") == "error" for x in pdf_items)
+
+    p_csv = tmp_path / "p.csv"
+    c_csv = tmp_path / "c.csv"
+    p_csv.write_text("matricula,nome,email\n200000001,Ana,ana@exemplo.local\n", encoding="utf-8-sig")
+    c_csv.write_text("matricula,nome,email,nota_parcial_10\n200000001,Ana,ana@exemplo.local,8.9\n", encoding="utf-8-sig")
+    q_rec: queue.Queue[object] = queue.Queue()
+    ev_rec = threading.Event()
+    run_reconcile_worker(
+        principal_path=str(p_csv),
+        candidate_path=str(c_csv),
+        reference_path="",
+        output_dir=str(tmp_path / "rec_out"),
+        report_name="worker_rec",
+        filter_active=False,
+        use_gds_sr_preset=False,
+        event_queue=q_rec,
+        cancel_event=ev_rec,
+    )
+    rec_items = []
+    while not q_rec.empty():
+        rec_items.append(q_rec.get_nowait())
+    assert any(getattr(x, "kind", "") == "progress" for x in rec_items)
+    done_rec = [x for x in rec_items if getattr(x, "kind", "") == "done"]
+    assert len(done_rec) == 1
+
+    # 4. Real spawned process execution via TaskRunner.run_in_process
+    runner.run_in_process(
+        run_pdf_conversion_worker,
+        {
+            "input_path": str(tmp_path / "nao_existe.pdf"),
+            "output_dir": "",
+            "output_format": "csv",
+            "strategy": "default",
+            "deduplicate_headers": True,
+        },
+    )
+    proc_events = []
+    for _ in range(120):
+        proc_events.extend(runner.poll_events())
+        if any(e.kind in ("done", "error", "cancelled") for e in proc_events):
+            break
+        time.sleep(0.05)
+    runner.cleanup()
+    assert any(e.kind == "error" for e in proc_events)
+
+
+def test_union_presenter_homonyms_and_approval_decision_detail(tmp_path: Path) -> None:
+    import pytest
+
+    dir_a = tmp_path / "evt_a"
+    dir_b = tmp_path / "evt_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    fa = dir_a / "lista.csv"
+    fb = dir_b / "lista.csv"
+    fa.write_text("Matrícula,NOME\n211034567,Ana\n221098765,Bruno\n", encoding="utf-8-sig")
+    fb.write_text("Mat.,nome completo\n201011122,Carla\n231044455,Davi\n", encoding="utf-8-sig")
+
+    u = UnionPresenter()
+    loaded = u.load_files([fa, fb])
+    assert loaded[0].label != loaded[1].label
+    assert u.state.final_columns == ["MATRICULA", "NOME"]
+    u.move_column_position(0, 1)
+    assert u.state.final_columns == ["NOME", "MATRICULA"]
+
+    # ApprovalPresenter.get_decision_detail
+    base = tmp_path / "base_notas.csv"
+    base.write_text("matricula,nome,NotaFinal\n200000001,Ana Exemplo,0.0\n", encoding="utf-8-sig")
+    ap = ApprovalPresenter()
+    ap.load_base(base)
+    ap.decisions = [
+        ApprovalDecision(
+            target_key="200000001",
+            target_name="Ana Exemplo",
+            candidate_row={
+                "identificador_principal": "200000001",
+                "identificador_candidata": "200000009",
+                "nome_principal": "Ana Exemplo",
+                "nome_candidata": "Ana Exemplo",
+                "email_principal": "ana@exemplo.local",
+                "email_candidata": "ana.alt@exemplo.local",
+                "nota_parcial_10": "8.9",
+                "TIPO_DIVERGENCIA_ID": "ERRO_DIGITACAO_1_DIGITO",
+                "OUTROS_REGISTROS_ASSOCIADOS": "Nenhum",
+                "qtd_quizzes_realizados": "5",
+            },
+            decision="PENDENTE",
+            source_tier="REVISAO_MANUAL",
+            rule="R6_ID_PROXIMO",
+            confidence=88.0,
+            explanation="Nome identico com 1 digito divergente na matricula.",
+        )
+    ]
+
+    detail = ap.get_decision_detail(0, key_column="matricula", target_column="NotaFinal", source_column="nota_parcial_10")
+    assert detail.id_differs is True
+    assert detail.name_differs is False
+    assert detail.email_differs is True
+    assert detail.base_row_found is True
+    assert detail.update_preview == ("NotaFinal", "0.0", "8.9")
+    assert ("qtd_quizzes_realizados", "5") in detail.extra_fields
+    assert detail.divergence_type == "ERRO_DIGITACAO_1_DIGITO"
+
+    with pytest.raises(IndexError):
+        ap.get_decision_detail(99)
+
+
+def test_workers_success_error_cancel_and_reconcile_gds_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import queue
+    import threading
+
+    from support_utils.hub.presenters import workers
+    from support_utils.pdf_converter import BatchConversionResult, FileConversionResult
+
+    # PDF worker: done & cancelled
+    class _StubPdfPresenter:
+        def convert(self, **kwargs):
+            if kwargs["cancel_event"].is_set():
+                return BatchConversionResult(files=())
+            kwargs["on_progress"](1, 1, "feito")
+            return BatchConversionResult(
+                files=(FileConversionResult(pdf_path=tmp_path / "a.pdf", total_pages=1, total_rows=1),)
+            )
+
+    monkeypatch.setattr(workers, "PdfPresenter", _StubPdfPresenter)
+    q1: queue.Queue[object] = queue.Queue()
+    workers.run_pdf_conversion_worker(
+        input_path="a.pdf",
+        output_dir="",
+        output_format="csv",
+        strategy="default",
+        deduplicate_headers=True,
+        event_queue=q1,
+        cancel_event=threading.Event(),
+    )
+    items1 = []
+    while not q1.empty():
+        items1.append(q1.get_nowait())
+    assert any(getattr(x, "kind", "") == "done" for x in items1)
+
+    q2: queue.Queue[object] = queue.Queue()
+    ev2 = threading.Event()
+    ev2.set()
+    workers.run_pdf_conversion_worker(
+        input_path="a.pdf",
+        output_dir="",
+        output_format="csv",
+        strategy="default",
+        deduplicate_headers=True,
+        event_queue=q2,
+        cancel_event=ev2,
+    )
+    assert getattr(q2.get_nowait(), "kind", "") == "cancelled"
+
+    # Reconcile worker: error & cancelled
+    q3: queue.Queue[object] = queue.Queue()
+    workers.run_reconcile_worker(
+        principal_path="",
+        candidate_path="",
+        reference_path="",
+        output_dir="",
+        report_name="r",
+        filter_active=False,
+        use_gds_sr_preset=False,
+        event_queue=q3,
+        cancel_event=threading.Event(),
+    )
+    assert getattr(q3.get_nowait(), "kind", "") == "error"
+
+    q4: queue.Queue[object] = queue.Queue()
+    ev4 = threading.Event()
+    ev4.set()
+    workers.run_reconcile_worker(
+        principal_path="x",
+        candidate_path="y",
+        reference_path="",
+        output_dir="z",
+        report_name="r",
+        filter_active=False,
+        use_gds_sr_preset=False,
+        event_queue=q4,
+        cancel_event=ev4,
+    )
+    assert getattr(q4.get_nowait(), "kind", "") == "cancelled"
+
+    # ReconcilePresenter with reference_path + GDS preset
+    p_csv = tmp_path / "sr.csv"
+    c_csv = tmp_path / "meta.csv"
+    r_csv = tmp_path / "ref.csv"
+    p_csv.write_text(
+        "matricula,nome,NotaFinal,Frequencia (%),Mencao\n200000001,Ana,0.0,85,SR\n",
+        encoding="utf-8-sig",
+    )
+    c_csv.write_text(
+        "matricula_limpa,nome,email,nota_parcial_100,nota_parcial_10,qtd_quizzes_realizados,semanas_reportadas,total_reportes,usuario_id,identificador_externo\n"
+        "200000001,Ana,ana@unb.br,85,8.5,3,2,1,u1,ext1\n",
+        encoding="utf-8-sig",
+    )
+    r_csv.write_text("MATRÍCULA,NOME\n200000001,Ana\n", encoding="utf-8-sig")
+    rec_res, _ = ReconcilePresenter().run(
+        principal_path=str(p_csv),
+        candidate_path=str(c_csv),
+        reference_path=str(r_csv),
+        output_dir=str(tmp_path / "out_gds"),
+        use_gds_sr_preset=True,
+    )
+    assert rec_res.stats["confirmados_total"] == 1
+
+
