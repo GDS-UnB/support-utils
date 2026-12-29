@@ -85,5 +85,5 @@ plan = suggest_positional_union(headers_by_file, samples_by_file=samples_by_file
 
 1. Crie a logica testavel sem display em `src/support_utils/hub/presenters/<nova>_presenter.py`.
 2. Crie a tela visual minimalista em `src/support_utils/hub/views/<nova>_view.py` herdando de `BaseModuleView` e reutilizando `ErrorCard`, `ProgressPanel`, `HelpDialog` e `PreviewTable`.
-3. Registre a rota em `SupportHubApp.NAV_ITEMS` e `self._views` em `src/support_utils/hub/app.py`.
+3. Registre a rota em `SupportHubApp.NAV_ITEMS` e `self._view_factories` (carregamento *lazy*) em `src/support_utils/hub/app.py`.
 4. Adicione testes headless em `tests/test_hub_presenters.py` e documentacao em `docs/modulos/`.

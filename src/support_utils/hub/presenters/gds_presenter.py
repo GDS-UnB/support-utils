@@ -66,9 +66,22 @@ class GdsPresenter:
         self.df: pd.DataFrame = pd.DataFrame()
         self.file_path: Path | None = None
 
-    def load_file(self, path: Path) -> list[str]:
+    def load_file(self, path: Path, sheet_name: str | int | None = None) -> list[str]:
         self.file_path = Path(path)
-        self.df = self._reader.read(self.file_path)
+        target_sheet = sheet_name
+        if target_sheet is None and self.file_path.suffix.lower() in (".xlsx", ".xlsm"):
+            import openpyxl
+
+            wb = openpyxl.load_workbook(self.file_path, read_only=True)
+            try:
+                if "Base_Corrigida" in wb.sheetnames:
+                    target_sheet = "Base_Corrigida"
+            finally:
+                wb.close()
+        if target_sheet is not None:
+            self.df = self._reader.read(self.file_path, sheet_name=target_sheet)
+        else:
+            self.df = self._reader.read(self.file_path)
         return [str(c) for c in self.df.columns]
 
     def validate_before_export(self, grade_column: str) -> str | None:

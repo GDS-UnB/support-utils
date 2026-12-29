@@ -68,7 +68,19 @@ jobs:
       - name: Instalar dependencias travadas (uv.lock)
         run: uv sync --locked --extra dev --no-build
 
-      - name: Executar pytest com cobertura
+      - name: Instalar Xvfb e Tk para smoke test GUI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb python3-tk
+
+      - name: Executar pytest com cobertura (Linux com Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a uv run --no-sync pytest --cov=src/support_utils --cov=scripts --cov-report=xml:coverage.xml --cov-report=term-missing
+
+      - name: Executar pytest com cobertura (Windows)
+        if: runner.os == 'Windows'
         run: |
           uv run --no-sync pytest --cov=src/support_utils --cov=scripts --cov-report=xml:coverage.xml --cov-report=term-missing
 

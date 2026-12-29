@@ -8,6 +8,7 @@ Bem-vindo ao portal tecnico do repositorio **`support-utils`** (Guardiões da Sa
 - [Guia de Uso Rapido (Usuarios Nao Tecnicos)](../README.md)
 - [Arquitetura Geral e Diagramas C4](ARQUITETURA_GERAL.md)
 - [Guia de Contribuicao](../CONTRIBUTING.md)
+- [Historico de Versoes (CHANGELOG)](../CHANGELOG.md)
 
 ## 2. Guias Praticos (How-To)
 - [Resolucao de Problemas (Troubleshooting)](TROUBLESHOOTING.md) — **Sintoma → Causa Provavel → Diagnostico → Solucao**
