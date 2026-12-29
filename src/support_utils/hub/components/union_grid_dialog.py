@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import tkinter as tk
 from collections.abc import Callable
+from tkinter import ttk
 from typing import Any
 
 import customtkinter as ctk
@@ -148,7 +149,7 @@ def build_order_cell(
         command=_commit,
     )
     order_cb.pack(side="left")
-    Tooltip(order_cb, f"Escolha ou digite o numero da ordem final (1 a {total_positions})")
+    Tooltip(order_cb, f"Escolha ou digite o número da ordem final (1 a {total_positions})")
 
     entry = getattr(order_cb, "_entry", None)
     if entry is not None:
@@ -177,7 +178,7 @@ def build_remove_button(
         hover_color=PALETTE["error_bg"],
         command=lambda p=pos: on_remove(p),
     )
-    Tooltip(btn, "Remover esta posicao (coluna final)")
+    Tooltip(btn, "Remover esta posição (coluna final)")
     return btn
 
 
@@ -209,8 +210,8 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             self,
-            text="Arraste '⋮⋮' ou escolha/digite o numero em 'Ordem' para reordenar. "
-            "Role horizontalmente no centro para ver todas as planilhas; o '✕' permanece sempre visivel a direita.",
+            text="Arraste '⋮⋮' ou escolha/digite o número em 'Ordem' para reordenar. "
+            "Role horizontalmente no centro para ver todas as planilhas; o '✕' permanece sempre visível à direita.",
             font=FONTS["small"],
             text_color=PALETTE["text_muted"],
             anchor="w",
@@ -247,8 +248,8 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
         self._undo_btn.pack(side="right", padx=6, pady=10)
         ctk.CTkButton(
             top,
-            text="+ Adicionar posicao",
-            width=140,
+            text="+ Adicionar posição",
+            width=145,
             fg_color=PALETTE["neutral_bg"],
             text_color=PALETTE["text"],
             hover_color="#CBD5E1",
@@ -410,18 +411,20 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
             key = tbl.label or tbl.path.name
             bindings = self._presenter.state.file_bindings.get(key, [])
             cur = bindings[pos] if pos < len(bindings) else None
-            col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
-            ctk.CTkComboBox(
+            col_var = tk.StringVar(value=cur if cur else self.BLANK_LABEL)
+            combo = ttk.Combobox(
                 center_r,
-                variable=col_var,
+                textvariable=col_var,
                 values=[self.BLANK_LABEL, *tbl.headers],
-                width=155,
-                height=26,
+                width=22,
                 state="readonly",
-                command=lambda val, fn=key, p=pos: self._presenter.set_file_binding(
-                    fn, p, None if val == self.BLANK_LABEL else val
-                ),
-            ).pack(side="left", padx=4, pady=5)
+            )
+            def _on_select(_event: Any, fn: str = key, p: int = pos, v: tk.StringVar = col_var) -> None:
+                val = v.get()
+                self._presenter.set_file_binding(fn, p, None if val == self.BLANK_LABEL else val)
+
+            combo.bind("<<ComboboxSelected>>", _on_select)
+            combo.pack(side="left", padx=4, pady=6)
 
         right_r = ctk.CTkFrame(
             self._right_inner, fg_color="transparent", height=ROW_HEIGHT, width=RIGHT_PANE_WIDTH

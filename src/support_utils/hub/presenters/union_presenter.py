@@ -102,38 +102,73 @@ class UnionPresenter:
     def available_presets() -> dict[str, str]:
         return get_preset_labels()
 
+    def _load_single_table(self, path: Path, label: str) -> LoadedTableInfo:
+        try:
+            df = self._reader_factory.read(path)
+            return LoadedTableInfo(
+                path=path,
+                headers=[str(c) for c in df.columns],
+                row_count=len(df),
+                df_sample=df.head(50),
+                label=label,
+            )
+        except Exception as exc:
+            return LoadedTableInfo(
+                path=path,
+                headers=[],
+                row_count=0,
+                df_sample=pd.DataFrame(),
+                error=str(exc),
+                label=label,
+            )
+
+    def _relabel_tables(self) -> None:
+        labels = build_unique_file_labels([t.path for t in self.state.tables])
+        for tbl in self.state.tables:
+            tbl.label = labels[tbl.path]
+
     def load_files(self, paths: Sequence[Path]) -> list[LoadedTableInfo]:
-        labels = build_unique_file_labels(paths)
-        loaded: list[LoadedTableInfo] = []
-        for p in paths:
-            path = Path(p)
-            label = labels[path]
-            try:
-                df = self._reader_factory.read(path)
-                loaded.append(
-                    LoadedTableInfo(
-                        path=path,
-                        headers=[str(c) for c in df.columns],
-                        row_count=len(df),
-                        df_sample=df.head(50),
-                        label=label,
-                    )
-                )
-            except Exception as exc:
-                loaded.append(
-                    LoadedTableInfo(
-                        path=path,
-                        headers=[],
-                        row_count=0,
-                        df_sample=pd.DataFrame(),
-                        error=str(exc),
-                        label=label,
-                    )
-                )
+        resolved = [Path(p) for p in paths]
+        labels = build_unique_file_labels(resolved)
+        loaded = [self._load_single_table(p, labels[p]) for p in resolved]
         self.state.tables = loaded
         self._history.clear()
         self.auto_align()
         return loaded
+
+    def add_files(self, paths: Sequence[Path]) -> list[LoadedTableInfo]:
+        """Adiciona novos arquivos sem duplicar caminhos já carregados."""
+        existing = {t.path.resolve() for t in self.state.tables}
+        added: list[LoadedTableInfo] = []
+        for raw_p in paths:
+            p = Path(raw_p)
+            if p.resolve() in existing:
+                continue
+            existing.add(p.resolve())
+            info = self._load_single_table(p, p.name)
+            self.state.tables.append(info)
+            added.append(info)
+        if added:
+            self._relabel_tables()
+            self.auto_align()
+        return added
+
+    def remove_file(self, label: str) -> bool:
+        """Remove uma planilha carregada pelo seu rótulo único e realinha o plano."""
+        before = len(self.state.tables)
+        self.state.tables = [t for t in self.state.tables if (t.label or t.path.name) != label]
+        if len(self.state.tables) == before:
+            return False
+        self._relabel_tables()
+        self.auto_align()
+        return True
+
+    def clear_files(self) -> None:
+        """Limpa todas as planilhas carregadas e o histórico de alinhamento."""
+        self.state.tables.clear()
+        self.state.final_columns.clear()
+        self.state.file_bindings.clear()
+        self._history.clear()
 
     def auto_align(self, aligner: ColumnAligner | None = None) -> PositionalUnionPlan:
         if self.state.final_columns:
