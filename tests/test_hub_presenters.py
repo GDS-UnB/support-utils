@@ -659,3 +659,44 @@ def test_parse_ui_scale_env_and_new_presenter_ux_features(tmp_path: Path) -> Non
     u.clear_files()
     assert len(u.state.tables) == 0
     assert u.state.final_columns == []
+
+
+def test_dpi_scale_font_geometry_and_zoom_helpers() -> None:
+    from support_utils.hub.presenters import (
+        clamp_window_geometry,
+        compute_effective_scale,
+        nearest_zoom_label,
+        parse_zoom_label,
+        scaled_pixel_font_size,
+    )
+
+    assert compute_effective_scale(96.0, 1.0) == pytest.approx(1.0)
+    assert compute_effective_scale(120.0, 1.0) == pytest.approx(1.25)
+    assert compute_effective_scale(120.0, 1.1) == pytest.approx(1.375)
+    assert compute_effective_scale(0.0, 1.0) == pytest.approx(1.0)
+    assert compute_effective_scale(96.0, -2.0) == pytest.approx(1.0)
+    assert compute_effective_scale(384.0, 1.0) == pytest.approx(2.5)
+    assert compute_effective_scale(48.0, 0.8) == pytest.approx(0.7)
+
+    assert scaled_pixel_font_size(12, 1.0) == -12
+    assert scaled_pixel_font_size(12, 1.25) == -15
+    assert scaled_pixel_font_size(6, 0.5, minimum_px=9) == -9
+    assert scaled_pixel_font_size(-13, 1.0) == -13
+
+    assert clamp_window_geometry(1400, 900, 1360, 720) == (1336, 672)
+    assert clamp_window_geometry(700, 400, 1920, 1040) == (880, 560)
+    assert clamp_window_geometry(1120, 680, 1920, 1040) == (1120, 680)
+    assert clamp_window_geometry(1000, 700, 640, 480) == (616, 432)
+
+    assert parse_zoom_label("90%") == pytest.approx(0.9)
+    assert parse_zoom_label("125%") == pytest.approx(1.25)
+    assert parse_zoom_label("1,10") == pytest.approx(1.1)
+    assert parse_zoom_label("invalido") == pytest.approx(1.0)
+    assert parse_zoom_label("-10%") == pytest.approx(1.0)
+    assert parse_zoom_label("") == pytest.approx(1.0)
+
+    assert nearest_zoom_label(0.92) == "90%"
+    assert nearest_zoom_label(1.02) == "100%"
+    assert nearest_zoom_label(1.09) == "110%"
+    assert nearest_zoom_label(1.4) == "125%"
+    assert nearest_zoom_label(0.0) == "100%"
