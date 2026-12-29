@@ -35,26 +35,42 @@ class TaskEvent:
     message: str = ""
 
 
+def parse_ui_scale_env(raw: str | None) -> float | None:
+    """Interpreta variavel de ambiente SUPPORT_UTILS_SCALE com limite seguro [0.7, 2.0]."""
+    if raw is None:
+        return None
+    cleaned = raw.strip().replace(",", ".")
+    if not cleaned:
+        return None
+    try:
+        value = float(cleaned)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return max(0.7, min(2.0, value))
+
+
 def translate_exception(exc: Exception) -> FriendlyError:
-    """Converte excecoes tecnicas em orientacoes claras em portugues."""
+    """Converte exceções técnicas em orientações claras em português."""
     details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     msg = str(exc).strip() or type(exc).__name__
 
     if isinstance(exc, PermissionError):
         return FriendlyError(
-            what_happened="Nao foi possivel salvar porque o arquivo esta aberto em outro programa.",
+            what_happened="Não foi possível salvar porque o arquivo está aberto em outro programa.",
             how_to_fix="Feche a planilha no Excel (ou outro editor) e clique em 'Tentar novamente'.",
             technical_details=details,
         )
     if isinstance(exc, FileNotFoundError):
         return FriendlyError(
-            what_happened=f"O arquivo ou pasta solicitado nao foi encontrado: {msg}",
-            how_to_fix="Confira se o arquivo nao foi movido ou renomeado e selecione-o novamente.",
+            what_happened=f"O arquivo ou pasta solicitado não foi encontrado: {msg}",
+            how_to_fix="Confira se o arquivo não foi movido ou renomeado e selecione-o novamente.",
             technical_details=details,
         )
     if isinstance(exc, KeyError):
         return FriendlyError(
-            what_happened=f"Uma coluna esperada nao foi encontrada na planilha: {msg}",
+            what_happened=f"Uma coluna esperada não foi encontrada na planilha: {msg}",
             how_to_fix="Verifique os nomes das colunas selecionadas ou escolha outra coluna na lista.",
             technical_details=details,
         )
@@ -66,13 +82,13 @@ def translate_exception(exc: Exception) -> FriendlyError:
         )
     if "password" in msg.lower() or "encrypt" in msg.lower():
         return FriendlyError(
-            what_happened="O arquivo esta protegido por senha.",
-            how_to_fix="Remova a senha do arquivo antes de processa-lo ou escolha outro arquivo.",
+            what_happened="O arquivo está protegido por senha.",
+            how_to_fix="Remova a senha do arquivo antes de processá-lo ou escolha outro arquivo.",
             technical_details=details,
         )
     return FriendlyError(
         what_happened=f"Ocorreu um problema inesperado: {msg}",
-        how_to_fix="Revise os arquivos selecionados. Se o erro persistir, clique em 'Copiar diagnostico tecnico' e envie para a equipe tecnica.",
+        how_to_fix="Revise os arquivos selecionados. Se o erro persistir, clique em 'Copiar diagnóstico técnico' e envie para a equipe técnica.",
         technical_details=details,
     )
 
@@ -113,9 +129,7 @@ class TaskRunner:
             self._process.join(timeout=1.0)
             if not self._terminal_emitted:
                 self._terminal_emitted = True
-                self._local_events.put(
-                    TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario.")
-                )
+            self._local_events.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
 
     def run_async(
         self,
@@ -156,12 +170,12 @@ class TaskRunner:
             try:
                 result = fn(_progress, cancel_ev)
                 if cancel_ev.is_set():
-                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                    event_q.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
                 else:
                     event_q.put(TaskEvent(kind="done", payload=result))
             except Exception as exc:
                 if cancel_ev.is_set():
-                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                    event_q.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
                 else:
                     event_q.put(TaskEvent(kind="error", payload=translate_exception(exc)))
 
@@ -208,14 +222,14 @@ class TaskRunner:
             exit_code = self._process.exitcode
             self._terminal_emitted = True
             if self._cancel_event.is_set():
-                events.append(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                events.append(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
             elif exit_code not in (0, None):
                 events.append(
                     TaskEvent(
                         kind="error",
                         payload=FriendlyError(
-                            what_happened=f"O processo em segundo plano foi encerrado inesperadamente (codigo {exit_code}).",
-                            how_to_fix="Tente novamente com arquivos menores ou clique em 'Copiar diagnostico tecnico'.",
+                            what_happened=f"O processo em segundo plano foi encerrado inesperadamente (código {exit_code}).",
+                            how_to_fix="Tente novamente com arquivos menores ou clique em 'Copiar diagnóstico técnico'.",
                         ),
                     )
                 )

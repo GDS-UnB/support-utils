@@ -33,5 +33,18 @@ class PreviewTable(ctk.CTkFrame):
         for col in cols:
             self._tree.heading(col, text=col)
             self._tree.column(col, width=min(max(len(col) * 10 + 24, 110), 260), anchor=tk.W)
-        for row in df.head(max_rows).itertuples(index=False, name=None):
-            self._tree.insert("", "end", values=[str(v) for v in row])
+        for pos, row in enumerate(df.head(max_rows).itertuples(index=False, name=None)):
+            self._tree.insert("", "end", iid=str(pos), values=[str(v) for v in row])
+
+    def bind_row_double_click(self, callback: Any) -> None:
+        """Dispara callback(row_pos) ao dar duplo clique em uma linha da tabela."""
+
+        def _on_double(_event: Any) -> None:
+            selection = self._tree.selection()
+            if not selection:
+                return
+            iid = selection[0]
+            if str(iid).isdigit():
+                callback(int(iid))
+
+        self._tree.bind("<Double-1>", _on_double, add="+")

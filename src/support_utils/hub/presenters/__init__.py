@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .approval_presenter import ApprovalPresenter, DecisionDetail
-from .base import FriendlyError, TaskEvent, TaskRunner, translate_exception
+from .base import FriendlyError, TaskEvent, TaskRunner, parse_ui_scale_env, translate_exception
 from .gds_presenter import GdsPresenter
 from .pdf_presenter import PdfPresenter
 from .reconcile_presenter import ReconcilePresenter
@@ -20,5 +20,6 @@ __all__ = [
     "TaskRunner",
     "UnionPresenter",
     "parse_order_input",
+    "parse_ui_scale_env",
     "translate_exception",
 ]

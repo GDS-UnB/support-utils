@@ -1,7 +1,9 @@
-"""ErrorCard estruturado (Nielsen #9): O que aconteceu / Como resolver / Acoes diretas."""
+"""ErrorCard estruturado (Nielsen #9): O que aconteceu / Como resolver / Ações diretas."""
 
 from __future__ import annotations
 
+import contextlib
+import tkinter as tk
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +14,7 @@ from support_utils.hub.theme import FONTS, PALETTE
 
 
 class ErrorCard(ctk.CTkFrame):
-    """Exibe erros de forma humana, com acao direta e copia de diagnostico tecnico."""
+    """Exibe erros de forma humana, com ação direta e cópia de diagnóstico técnico."""
 
     def __init__(
         self,
@@ -29,6 +31,8 @@ class ErrorCard(ctk.CTkFrame):
             corner_radius=10,
         )
         self._error = error
+        self._copy_btn: ctk.CTkButton | None = None
+        self._copy_reset_job: str | None = None
 
         inner = ctk.CTkFrame(self, fg_color="transparent")
         inner.pack(fill="x", padx=16, pady=12)
@@ -67,17 +71,18 @@ class ErrorCard(ctk.CTkFrame):
             ).pack(side="left", padx=(0, 8))
 
         if error.technical_details:
-            ctk.CTkButton(
+            self._copy_btn = ctk.CTkButton(
                 btn_row,
-                text="Copiar diagnostico tecnico",
+                text="Copiar diagnóstico técnico",
                 command=self._copy_details,
                 fg_color=PALETTE["surface"],
                 text_color=PALETTE["text"],
                 border_color=PALETTE["border"],
                 border_width=1,
                 hover_color=PALETTE["neutral_bg"],
-                width=190,
-            ).pack(side="left", padx=(0, 8))
+                width=195,
+            )
+            self._copy_btn.pack(side="left", padx=(0, 8))
 
         if on_dismiss is not None:
             ctk.CTkButton(
@@ -90,6 +95,21 @@ class ErrorCard(ctk.CTkFrame):
                 width=110,
             ).pack(side="right")
 
+    def _restore_copy_label(self) -> None:
+        self._copy_reset_job = None
+        if self._copy_btn is not None:
+            with contextlib.suppress(tk.TclError):
+                self._copy_btn.configure(
+                    text="Copiar diagnóstico técnico",
+                    text_color=PALETTE["text"],
+                )
+
     def _copy_details(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(self._error.technical_details)
+        if self._copy_btn is not None:
+            if self._copy_reset_job is not None:
+                with contextlib.suppress(tk.TclError):
+                    self.after_cancel(self._copy_reset_job)
+            self._copy_btn.configure(text="✓ Copiado!", text_color=PALETTE["success_fg"])
+            self._copy_reset_job = self.after(2000, self._restore_copy_label)
