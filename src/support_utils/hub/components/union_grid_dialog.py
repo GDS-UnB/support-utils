@@ -419,6 +419,7 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
                 width=22,
                 state="readonly",
             )
+
             def _on_select(_event: Any, fn: str = key, p: int = pos, v: tk.StringVar = col_var) -> None:
                 val = v.get()
                 self._presenter.set_file_binding(fn, p, None if val == self.BLANK_LABEL else val)

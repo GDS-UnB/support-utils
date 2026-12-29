@@ -230,8 +230,7 @@ class SupportHubApp(ctk.CTk):
             active = ", ".join(self._nav_labels[k] for k in sorted(self._running_tabs))
             confirmed = messagebox.askyesno(
                 "Operação em andamento",
-                f"Ainda há processamento ativo em: {active}.\n\n"
-                "Deseja encerrar a janela mesmo assim?",
+                f"Ainda há processamento ativo em: {active}.\n\nDeseja encerrar a janela mesmo assim?",
                 parent=self,
             )
             if not confirmed:
