@@ -25,7 +25,7 @@ def test_translate_exception_produces_human_guidance() -> None:
     assert "Excel" in err_perm.how_to_fix
 
     err_nf = translate_exception(FileNotFoundError("arquivo.csv"))
-    assert "nao foi encontrado" in err_nf.what_happened
+    assert "não foi encontrado" in err_nf.what_happened
 
     err_val = translate_exception(ValueError("Campo invalido"))
     assert err_val.what_happened == "Campo invalido"
@@ -98,7 +98,7 @@ def test_approval_presenter_conflict_guard_and_undo(tmp_path: Path) -> None:
     ]
     conflict = presenter.set_decision(2, "APROVAR")
     assert conflict is not None
-    assert "Ja existe outro candidato aprovado" in conflict
+    assert "já existe outro candidato aprovado" in conflict.lower()
 
     # Desmarca o anterior, aprova o novo e depois desfaz
     assert presenter.set_decision(1, "REJEITAR") is None
@@ -554,3 +554,108 @@ def test_union_presenter_parse_order_reorder_and_undo(tmp_path: Path) -> None:
     assert presenter.state.final_columns == ["COL C", "COL B"]
     assert presenter.undo() is True
     assert presenter.state.final_columns == ["COL C", "COL A", "COL B"]
+
+
+def test_parse_ui_scale_env_and_new_presenter_ux_features(tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    from support_utils.hub.presenters import (
+        count_blocked_by_frequency,
+        detect_gds_columns,
+        parse_ui_scale_env,
+    )
+
+    # 1. parse_ui_scale_env
+    assert parse_ui_scale_env(None) is None
+    assert parse_ui_scale_env("") is None
+    assert parse_ui_scale_env("abc") is None
+    assert parse_ui_scale_env("0") is None
+    assert parse_ui_scale_env("-1") is None
+    assert parse_ui_scale_env("0.3") == 0.7
+    assert parse_ui_scale_env("3.5") == 2.0
+    assert parse_ui_scale_env("1,25") == 1.25
+
+    # 2. ApprovalPresenter: filter_decisions (6 modos, busca sem acento, paginacao, indices reais)
+    base = tmp_path / "base_appr.csv"
+    base.write_text("matricula,nome,NotaFinal\n200000001,Ana,0\n", encoding="utf-8-sig")
+    ap = ApprovalPresenter()
+    assert ap.validate_before_export("matricula", "NotaFinal", "nota") is not None
+    ap.load_base(base)
+    ap.decisions = [
+        ApprovalDecision(
+            "200000001", "João Silva", {"email_candidata": "joao@unb.br"}, "APROVAR", "ALTA_CONFIANCA", "R1"
+        ),
+        ApprovalDecision("200000002", "Maria Souza", {}, "APROVAR", "ALTA_CONFIANCA", "R1"),
+        ApprovalDecision(
+            "200000003",
+            "Carlos José",
+            {"email_principal": "carlos@unb.br"},
+            "PENDENTE",
+            "REVISAO_MANUAL",
+            "R6",
+        ),
+        ApprovalDecision("200000004", "Pedro Lima", {}, "REJEITAR", "REVISAO_MANUAL", "R8"),
+    ]
+    assert ap.validate_before_export("matricula", "NotaFinal", "nota") is None
+    assert ap.validate_before_export("", "NotaFinal", "nota") is not None
+
+    rev_page, total_rev, pages_rev = ap.filter_decisions(mode="revisao", page=1, page_size=1)
+    assert total_rev == 2
+    assert pages_rev == 2
+    assert rev_page[0][0] == 2  # PENDENTE + REVISAO_MANUAL vem primeiro com indice real 2
+
+    pend_page, total_pend, _ = ap.filter_decisions(mode="pendentes")
+    assert total_pend == 1 and pend_page[0][0] == 2
+    alta_page, total_alta, _ = ap.filter_decisions(mode="alta")
+    assert total_alta == 2 and {i for i, _ in alta_page} == {0, 1}
+    appr_page, total_appr, _ = ap.filter_decisions(mode="aprovados")
+    assert total_appr == 2 and {i for i, _ in appr_page} == {0, 1}
+    rej_page, total_rej, _ = ap.filter_decisions(mode="rejeitados")
+    assert total_rej == 1 and rej_page[0][0] == 3
+
+    search_res, total_s, _ = ap.filter_decisions(mode="todos", query="jose")
+    assert total_s == 1 and search_res[0][0] == 2
+
+    order = [2, 3, 0, 1]
+    assert ap.next_index_in_order(2, order, 1) == 3
+    assert ap.next_index_in_order(2, order, -1) is None
+    assert ap.next_index_in_order(99, order, 1) is None
+
+    # 3. GdsPresenter: detect_gds_columns, count_blocked_by_frequency, validate_before_export
+    detected = detect_gds_columns(["Mat.", "Nome do Aluno", "Freq.", "Nota Final", "Menção Final"])
+    assert detected["grade"] == "Nota Final"
+    assert detected["frequency"] == "Freq."
+    assert detected["mention"] == "Menção Final"
+    assert detected["id"] == "Mat."
+    assert detected["name"] == "Nome do Aluno"
+
+    gds = GdsPresenter()
+    assert gds.validate_before_export("Nota Final") is not None
+    notas = tmp_path / "gds_ux.csv"
+    pd.DataFrame(
+        [
+            {"matricula": "200000001", "nome": "Ana", "Freq.": "60", "Nota Final": "8.9", "Menção": "SR"},
+            {"matricula": "200000002", "nome": "Bruno", "Freq.": "90", "Nota Final": "8.9", "Menção": "MS"},
+        ]
+    ).to_csv(notas, index=False, encoding="utf-8-sig")
+    gds.load_file(notas)
+    assert gds.validate_before_export("") is not None
+    assert gds.validate_before_export("Nota Final") is None
+    prev = gds.preview(grade_column="Nota Final", frequency_column="Freq.", mention_column="Menção")
+    assert count_blocked_by_frequency(prev, Decimal("75.0")) == 1
+
+    # 4. UnionPresenter: add_files (cumulativo + dedup), remove_file, clear_files
+    f1 = tmp_path / "ev1.csv"
+    f2 = tmp_path / "ev2.csv"
+    f1.write_text("NOME,MATRICULA\nAna,200000001\n", encoding="utf-8-sig")
+    f2.write_text("NOME,MATRICULA\nBruno,200000002\n", encoding="utf-8-sig")
+    u = UnionPresenter()
+    assert len(u.add_files([f1])) == 1
+    assert len(u.add_files([f1, f2])) == 1  # f1 ja existia, adiciona apenas f2
+    assert len(u.state.tables) == 2
+    assert u.remove_file("inexistente.csv") is False
+    assert u.remove_file("ev1.csv") is True
+    assert len(u.state.tables) == 1
+    u.clear_files()
+    assert len(u.state.tables) == 0
+    assert u.state.final_columns == []
