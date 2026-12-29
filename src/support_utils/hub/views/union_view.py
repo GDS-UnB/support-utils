@@ -20,7 +20,7 @@ from support_utils.hub.components.union_grid_dialog import (
     build_remove_button,
 )
 from support_utils.hub.presenters import FriendlyError, UnionPresenter
-from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.theme import FONTS, PALETTE, NativeFontRegistry
 from support_utils.hub.views.base_view import BaseModuleView
 
 
@@ -469,11 +469,12 @@ class UnionView(BaseModuleView):
 
     @staticmethod
     def _configure_inline_columns(frame: ctk.CTkFrame, num_files: int) -> None:
-        frame.grid_columnconfigure(0, minsize=84, weight=0)
-        frame.grid_columnconfigure(1, minsize=130, weight=2)
+        scale = NativeFontRegistry.current_scale()
+        frame.grid_columnconfigure(0, minsize=round(84 * scale), weight=0)
+        frame.grid_columnconfigure(1, minsize=round(130 * scale), weight=2)
         for i in range(num_files):
-            frame.grid_columnconfigure(2 + i, minsize=105, weight=1)
-        frame.grid_columnconfigure(2 + num_files, minsize=34, weight=0)
+            frame.grid_columnconfigure(2 + i, minsize=round(105 * scale), weight=1)
+        frame.grid_columnconfigure(2 + num_files, minsize=round(34 * scale), weight=0)
 
     def _build_inline_header(self, visible_tables: list[Any]) -> None:
         hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)

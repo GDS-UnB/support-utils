@@ -7,7 +7,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.theme import FONTS, PALETTE, NativeFontRegistry
 
 
 class Tooltip:
@@ -33,8 +33,8 @@ class Tooltip:
             relief="flat",
             padx=8,
             pady=4,
-            font=("Segoe UI", 9),
-            wraplength=280,
+            font=NativeFontRegistry.font("tooltip"),
+            wraplength=round(280 * NativeFontRegistry.current_scale()),
             justify="left",
         )
         label.pack()

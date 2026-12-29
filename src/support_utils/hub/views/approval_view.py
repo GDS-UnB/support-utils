@@ -20,7 +20,7 @@ from support_utils.hub.presenters import (
     FriendlyError,
     translate_exception,
 )
-from support_utils.hub.theme import FONTS, PALETTE, SPACING
+from support_utils.hub.theme import FONTS, PALETTE, SPACING, NativeFontRegistry
 from support_utils.hub.views.base_view import BaseModuleView
 from support_utils.reconciler import DecisionValue, FieldUpdateSpec
 
@@ -36,7 +36,6 @@ _DECISION_ROW_COLORS: dict[str, str] = {
     "REJEITAR": PALETTE["error_bg"],
     "PENDENTE": PALETTE["warning_bg"],
 }
-_ROW_FONT: tuple[str, int] = ("Segoe UI", 9)
 _DECISION_ACTIVE_BG: dict[str, str] = {
     "APROVAR": PALETTE["success_fg"],
     "REJEITAR": PALETTE["error_fg"],
@@ -102,6 +101,7 @@ class ApprovalView(BaseModuleView):
             "1. Tabela Base (usada como molde sem ser alterada)",
             self._base_var,
             on_picked=self._load_base,
+            compact=True,
         )
         self.add_file_picker_row(
             card,
@@ -109,10 +109,11 @@ class ApprovalView(BaseModuleView):
             self._reconc_var,
             filetypes=(("Relatório Excel", "*.xlsx *.xlsm"),),
             on_picked=self._load_reconc,
+            compact=True,
         )
 
         map_grid = ctk.CTkFrame(card, fg_color="transparent")
-        map_grid.pack(fill="x", padx=16, pady=(12, 6))
+        map_grid.pack(fill="x", padx=16, pady=(8, 4))
         for col in range(3):
             map_grid.grid_columnconfigure(col, weight=1, uniform="map")
 
@@ -153,9 +154,9 @@ class ApprovalView(BaseModuleView):
 
         ctk.CTkLabel(
             card, text="3. Arquivo de saída", font=FONTS["body_bold"], text_color=PALETTE["text"]
-        ).pack(anchor="w", padx=16, pady=(10, 4))
+        ).pack(anchor="w", padx=16, pady=(6, 2))
         out_row = ctk.CTkFrame(card, fg_color="transparent")
-        out_row.pack(fill="x", padx=16, pady=(0, 12))
+        out_row.pack(fill="x", padx=16, pady=(0, 8))
         ctk.CTkEntry(
             out_row,
             textvariable=self._out_var,
@@ -219,7 +220,7 @@ class ApprovalView(BaseModuleView):
             fbar,
             textvariable=self._search_var,
             placeholder_text="Buscar nome, matrícula ou regra...",
-            width=240,
+            width=210,
         ).pack(side="right")
 
     def _build_pager(self) -> None:
@@ -397,16 +398,17 @@ class ApprovalView(BaseModuleView):
         )
         row.pack(fill="x", padx=10, pady=2)
 
+        row_font = NativeFontRegistry.font("row")
         tier_tag = "ALTA" if dec.source_tier == "ALTA_CONFIANCA" else "REVISÃO"
         info = f"[{tier_tag}] {dec.target_key} — {dec.target_name}  ({dec.rule}, {dec.confidence:.0f}%)"
-        info_lbl = tk.Label(row, text=info, font=_ROW_FONT, bg=bg, fg=PALETTE["text"], anchor="w")
+        info_lbl = tk.Label(row, text=info, font=row_font, bg=bg, fg=PALETTE["text"], anchor="w")
         info_lbl.pack(side="left", fill="x", expand=True, padx=10, pady=5)
 
         detail_btn = tk.Button(
             row,
             text="?",
             width=3,
-            font=_ROW_FONT,
+            font=row_font,
             bg=PALETTE["neutral_bg"],
             fg=PALETTE["text"],
             relief="flat",
@@ -428,7 +430,7 @@ class ApprovalView(BaseModuleView):
                 row,
                 text=label,
                 width=8,
-                font=_ROW_FONT,
+                font=row_font,
                 bg=_DECISION_ACTIVE_BG[val] if is_sel else PALETTE["surface"],
                 fg="#FFFFFF" if is_sel else PALETTE["text"],
                 relief="flat",

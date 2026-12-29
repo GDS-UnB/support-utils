@@ -115,10 +115,12 @@ class BaseModuleView(ctk.CTkFrame):
         button_text: str = "Escolher",
         placeholder: str = "",
         on_picked: Callable[[str], None] | None = None,
+        compact: bool = False,
     ) -> ctk.CTkFrame:
         """Adiciona rótulo + campo de texto + botão para escolher arquivo."""
+        label_pad = (6, 2) if compact else (10, 4)
         ctk.CTkLabel(parent, text=label, font=FONTS["body_bold"], text_color=PALETTE["text"]).pack(
-            anchor="w", padx=16, pady=(10, 4)
+            anchor="w", padx=16, pady=label_pad
         )
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", padx=16)

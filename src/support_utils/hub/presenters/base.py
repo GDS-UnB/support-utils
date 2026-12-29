@@ -35,8 +35,17 @@ class TaskEvent:
     message: str = ""
 
 
+DEFAULT_DPI: float = 96.0
+ZOOM_PRESETS: tuple[tuple[str, float], ...] = (
+    ("90%", 0.9),
+    ("100%", 1.0),
+    ("110%", 1.1),
+    ("125%", 1.25),
+)
+
+
 def parse_ui_scale_env(raw: str | None) -> float | None:
-    """Interpreta variavel de ambiente SUPPORT_UTILS_SCALE com limite seguro [0.7, 2.0]."""
+    """Interpreta variável de ambiente SUPPORT_UTILS_SCALE com limite seguro [0.7, 2.0]."""
     if raw is None:
         return None
     cleaned = raw.strip().replace(",", ".")
@@ -49,6 +58,60 @@ def parse_ui_scale_env(raw: str | None) -> float | None:
     if value <= 0:
         return None
     return max(0.7, min(2.0, value))
+
+
+def compute_effective_scale(monitor_dpi: float, user_zoom: float = 1.0) -> float:
+    """Calcula a escala efetiva combinando DPI do monitor e zoom do usuário em [0.7, 2.5]."""
+    dpi_ratio = monitor_dpi / DEFAULT_DPI if monitor_dpi > 0 else 1.0
+    zoom_factor = user_zoom if user_zoom > 0 else 1.0
+    return round(max(0.7, min(2.5, dpi_ratio * zoom_factor)), 3)
+
+
+def scaled_pixel_font_size(base_px: int, scale: float, *, minimum_px: int = 9) -> int:
+    """Converte tamanho base em px para inteiro negativo (pixels reais no Tcl/Tk)."""
+    safe_scale = max(0.5, scale)
+    return -max(minimum_px, round(abs(base_px) * safe_scale))
+
+
+def clamp_window_geometry(
+    width: int,
+    height: int,
+    work_width: int,
+    work_height: int,
+    *,
+    min_width: int = 880,
+    min_height: int = 560,
+) -> tuple[int, int]:
+    """Limita a janela restaurada à área útil do monitor sem cortar rodapé ou bordas."""
+    max_w = max(1, work_width - 24)
+    max_h = max(1, work_height - 48)
+    eff_min_w = min(min_width, max_w)
+    eff_min_h = min(min_height, max_h)
+    return max(eff_min_w, min(width, max_w)), max(eff_min_h, min(height, max_h))
+
+
+def parse_zoom_label(label: str) -> float:
+    """Converte rótulo de zoom ('90%', '100%', '110%', '125%' ou decimal) em fator numérico."""
+    cleaned = label.strip().replace(",", ".")
+    if not cleaned:
+        return 1.0
+    if cleaned.endswith("%"):
+        try:
+            pct = float(cleaned[:-1].strip())
+        except ValueError:
+            return 1.0
+        if pct <= 0:
+            return 1.0
+        return max(0.7, min(2.0, pct / 100.0))
+    parsed = parse_ui_scale_env(cleaned)
+    return 1.0 if parsed is None else parsed
+
+
+def nearest_zoom_label(zoom: float) -> str:
+    """Retorna o rótulo de ZOOM_PRESETS mais próximo do fator informado."""
+    safe_zoom = zoom if zoom > 0 else 1.0
+    best_label, _ = min(ZOOM_PRESETS, key=lambda item: abs(item[1] - safe_zoom))
+    return best_label
 
 
 def translate_exception(exc: Exception) -> FriendlyError:

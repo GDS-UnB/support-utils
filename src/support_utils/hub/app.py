@@ -1,20 +1,38 @@
-"""Janela principal do Hub Gráfico Unificado (lazy tabs, System-DPI multiplataforma e status)."""
+"""Janela principal do Hub Gráfico Unificado (Per-Monitor DPI v2, lazy tabs e zoom)."""
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import math
 import multiprocessing
 import os
 import sys
+import tkinter as tk
 from collections.abc import Callable
 from tkinter import messagebox
 from typing import Any
 
 import customtkinter as ctk
+from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass
 
-from support_utils.hub.presenters import parse_ui_scale_env
-from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.dpi import (
+    apply_selective_ctk_scaling,
+    enable_per_monitor_dpi_awareness,
+    get_monitor_work_area,
+    get_system_dpi,
+    get_window_dpi,
+    set_initial_ctk_scaling,
+)
+from support_utils.hub.presenters import (
+    ZOOM_PRESETS,
+    clamp_window_geometry,
+    compute_effective_scale,
+    nearest_zoom_label,
+    parse_ui_scale_env,
+    parse_zoom_label,
+)
+from support_utils.hub.theme import FONTS, PALETTE, NativeFontRegistry
 from support_utils.hub.views import (
     ApprovalView,
     GdsView,
@@ -25,25 +43,10 @@ from support_utils.hub.views import (
 )
 
 
-def _configure_dpi_and_scaling() -> None:
-    """Usa System-DPI no Windows (delegando ao DWM/GPU) e respeita SUPPORT_UTILS_SCALE."""
-    ctk.deactivate_automatic_dpi_awareness()
-    if sys.platform.startswith("win"):
-        import ctypes
-
-        with contextlib.suppress(Exception):
-            windll = getattr(ctypes, "windll", None)
-            if windll is not None:
-                windll.shcore.SetProcessDpiAwareness(1)
-
-    custom_scale = parse_ui_scale_env(os.environ.get("SUPPORT_UTILS_SCALE"))
-    if custom_scale is not None:
-        ctk.set_widget_scaling(custom_scale)
-        ctk.set_window_scaling(custom_scale)
-
-
 class SupportHubApp(ctk.CTk):
     """Aplicação gráfica principal unificando todas as ferramentas do support-utils."""
+
+    _DPI_DEBOUNCE_MS = 350
 
     NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
         ("geral", "home", "Início"),
@@ -55,16 +58,30 @@ class SupportHubApp(ctk.CTk):
     )
 
     def __init__(self, initial_tab: str = "home") -> None:
-        _configure_dpi_and_scaling()
+        enable_per_monitor_dpi_awareness()
+        self._monitor_dpi = get_system_dpi()
+        env_scale = parse_ui_scale_env(os.environ.get("SUPPORT_UTILS_SCALE"))
+        self._user_zoom = 1.0 if env_scale is None else env_scale
+        self._effective_scale = compute_effective_scale(self._monitor_dpi, self._user_zoom)
+        set_initial_ctk_scaling(self._effective_scale)
+
         super().__init__()
+        NativeFontRegistry.init_for_root(self, self._effective_scale)
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
 
         self.title("Central de Suporte — Guardiões da Saúde (UnB)")
-        self.geometry("1120x740")
-        self.minsize(960, 620)
+        self.geometry("1120x680")
+        self.minsize(880, 560)
         self.configure(fg_color=PALETTE["bg"])
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self._dpi_debounce_job: str | None = None
+        self._active_tab: str = ""
+        self._view_scales: dict[str, float] = {}
+
+        if sys.platform.startswith("win"):
+            self.bind("<Configure>", self._schedule_dpi_check, add="+")
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -109,15 +126,68 @@ class SupportHubApp(ctk.CTk):
         self._build_status_bar()
         self.show_tab(initial_tab if initial_tab in self._view_factories else "home")
 
+    def block_update_dimensions_event(self) -> None:
+        """Corrige bug do CustomTkinter 6.0.0 que mantinha o flag em False."""
+        self._block_update_dimensions_event = True
+
+    def _set_scaling(self, new_widget_scaling: float, new_window_scaling: float) -> None:
+        """Reescala janela sem flash de opacidade, sem trava de 1s e preservando 'zoomed'."""
+        CTkScalingBaseClass._set_scaling(self, new_widget_scaling, new_window_scaling)
+        self._set_scaled_min_max()
+        if self.state() == "zoomed":
+            return
+
+        target_w = self._apply_window_scaling(self._current_width)
+        target_h = self._apply_window_scaling(self._current_height)
+        work_w, work_h = get_monitor_work_area(
+            self.winfo_id(),
+            self.winfo_screenwidth(),
+            self.winfo_screenheight(),
+        )
+        clamped_w, clamped_h = clamp_window_geometry(target_w, target_h, work_w, work_h)
+        self.block_update_dimensions_event()
+        tk.Tk.geometry(self, f"{clamped_w}x{clamped_h}")
+        self.after_idle(self.unblock_update_dimensions_event)
+
+    def _schedule_dpi_check(self, _event: Any = None) -> None:
+        if self._dpi_debounce_job is not None:
+            with contextlib.suppress(tk.TclError):
+                self.after_cancel(self._dpi_debounce_job)
+        self._dpi_debounce_job = self.after(self._DPI_DEBOUNCE_MS, self._sync_monitor_dpi)
+
+    def _sync_monitor_dpi(self) -> None:
+        self._dpi_debounce_job = None
+        if not self.winfo_exists():
+            return
+        new_dpi = get_window_dpi(self.winfo_id())
+        if math.isclose(new_dpi, self._monitor_dpi, abs_tol=0.5):
+            return
+        self._monitor_dpi = new_dpi
+        self._apply_effective_scale(compute_effective_scale(self._monitor_dpi, self._user_zoom))
+
+    def _apply_effective_scale(self, new_scale: float) -> None:
+        if math.isclose(new_scale, self._effective_scale, abs_tol=1e-3):
+            return
+        self._effective_scale = new_scale
+        NativeFontRegistry.update_scale(new_scale)
+        hidden_views = {view for key, view in self._views.items() if key != self._active_tab}
+        apply_selective_ctk_scaling(self, new_scale, skip_roots=hidden_views)
+        if self._active_tab in self._views:
+            self._view_scales[self._active_tab] = new_scale
+
+    def _on_zoom_change(self, label: str) -> None:
+        self._user_zoom = parse_zoom_label(label)
+        self._apply_effective_scale(compute_effective_scale(self._monitor_dpi, self._user_zoom))
+
     def _build_sidebar(self) -> None:
-        sidebar = ctk.CTkFrame(self, width=230, fg_color=PALETTE["sidebar_bg"], corner_radius=0)
+        sidebar = ctk.CTkFrame(self, width=240, fg_color=PALETTE["sidebar_bg"], corner_radius=0)
         sidebar.grid(row=0, column=0, rowspan=2, sticky="nsew")
         sidebar.grid_propagate(False)
 
         ctk.CTkLabel(
             sidebar,
             text="Guardiões da Saúde",
-            font=("Segoe UI", 14, "bold"),
+            font=FONTS["sidebar_brand"],
             text_color="#FFFFFF",
             anchor="w",
         ).pack(fill="x", padx=18, pady=(22, 2))
@@ -136,7 +206,7 @@ class SupportHubApp(ctk.CTk):
                 ctk.CTkLabel(
                     sidebar,
                     text=group_title,
-                    font=("Segoe UI", 8, "bold"),
+                    font=FONTS["sidebar_group"],
                     text_color=PALETTE["sidebar_muted"],
                     anchor="w",
                 ).pack(fill="x", padx=18, pady=(12, 4))
@@ -160,7 +230,7 @@ class SupportHubApp(ctk.CTk):
     def _build_status_bar(self) -> None:
         bar = ctk.CTkFrame(
             self,
-            height=26,
+            height=30,
             fg_color=PALETTE["surface"],
             border_color=PALETTE["border"],
             border_width=1,
@@ -174,11 +244,37 @@ class SupportHubApp(ctk.CTk):
             text_color=PALETTE["text_muted"],
             anchor="w",
         )
-        self._status_bar_lbl.pack(side="left", padx=14, pady=2)
+        self._status_bar_lbl.pack(side="left", padx=14, pady=3)
+
+        zoom_box = ctk.CTkFrame(bar, fg_color="transparent")
+        zoom_box.pack(side="right", padx=(6, 12), pady=2)
+        ctk.CTkLabel(
+            zoom_box,
+            text="Zoom:",
+            font=FONTS["small"],
+            text_color=PALETTE["text_muted"],
+        ).pack(side="left", padx=(0, 6))
+        self._zoom_var = ctk.StringVar(value=nearest_zoom_label(self._user_zoom))
+        self._zoom_menu = ctk.CTkOptionMenu(
+            zoom_box,
+            variable=self._zoom_var,
+            values=[lbl for lbl, _ in ZOOM_PRESETS],
+            width=78,
+            height=22,
+            font=FONTS["small"],
+            dropdown_font=FONTS["small"],
+            fg_color=PALETTE["neutral_bg"],
+            button_color=PALETTE["border"],
+            button_hover_color=PALETTE["border"],
+            text_color=PALETTE["text"],
+            command=self._on_zoom_change,
+        )
+        self._zoom_menu.pack(side="left")
 
     def _ensure_view(self, tab_key: str) -> Any:
         if tab_key not in self._views:
             self._views[tab_key] = self._view_factories[tab_key]()
+            self._view_scales[tab_key] = self._effective_scale
         return self._views[tab_key]
 
     def _set_tab_running(self, tab_key: str, running: bool) -> None:
@@ -206,6 +302,11 @@ class SupportHubApp(ctk.CTk):
 
     def show_tab(self, tab_key: str) -> None:
         target = self._ensure_view(tab_key)
+        self._active_tab = tab_key
+        view_scale = self._view_scales.get(tab_key, self._effective_scale)
+        if not math.isclose(view_scale, self._effective_scale, abs_tol=1e-3):
+            apply_selective_ctk_scaling(self, self._effective_scale, only_root=target)
+            self._view_scales[tab_key] = self._effective_scale
         for key, view in self._views.items():
             if key == tab_key:
                 view.grid(row=0, column=0, sticky="nsew")
@@ -213,7 +314,6 @@ class SupportHubApp(ctk.CTk):
                 view.grid_forget()
         for key, btn in self._nav_buttons.items():
             btn.configure(fg_color=PALETTE["sidebar_active"] if key == tab_key else "transparent")
-        _ = target
 
     def _send_to_approval(self, base_path: str, reconc_path: str) -> None:
         approval_view: ApprovalView = self._ensure_view("aprovar")
@@ -235,6 +335,10 @@ class SupportHubApp(ctk.CTk):
             )
             if not confirmed:
                 return
+        if self._dpi_debounce_job is not None:
+            with contextlib.suppress(tk.TclError):
+                self.after_cancel(self._dpi_debounce_job)
+            self._dpi_debounce_job = None
         for view in self._views.values():
             if hasattr(view, "cleanup_runner"):
                 view.cleanup_runner()

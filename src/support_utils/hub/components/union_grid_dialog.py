@@ -12,7 +12,7 @@ import customtkinter as ctk
 
 from support_utils.hub.components.help_drawer import Tooltip
 from support_utils.hub.presenters import UnionPresenter, parse_order_input
-from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.theme import FONTS, PALETTE, NativeFontRegistry
 
 HEADER_HEIGHT = 34
 ROW_HEIGHT = 36
@@ -272,12 +272,13 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
         container.grid_rowconfigure(0, weight=1)
         container.grid_columnconfigure(1, weight=1)
 
+        scale = NativeFontRegistry.current_scale()
         self._left_canvas = tk.Canvas(
-            container, bg=PALETTE["surface"], width=LEFT_PANE_WIDTH, highlightthickness=0
+            container, bg=PALETTE["surface"], width=round(LEFT_PANE_WIDTH * scale), highlightthickness=0
         )
         self._center_canvas = tk.Canvas(container, bg=PALETTE["surface"], highlightthickness=0)
         self._right_canvas = tk.Canvas(
-            container, bg=PALETTE["surface"], width=RIGHT_PANE_WIDTH, highlightthickness=0
+            container, bg=PALETTE["surface"], width=round(RIGHT_PANE_WIDTH * scale), highlightthickness=0
         )
 
         self._v_scroll = tk.Scrollbar(container, orient="vertical", command=self._yview_all)
@@ -418,6 +419,8 @@ class UnionGridEditorDialog(ctk.CTkToplevel):
                 values=[self.BLANK_LABEL, *tbl.headers],
                 width=22,
                 state="readonly",
+                style="Support.TCombobox",
+                font=NativeFontRegistry.font("combo"),
             )
 
             def _on_select(_event: Any, fn: str = key, p: int = pos, v: tk.StringVar = col_var) -> None:
