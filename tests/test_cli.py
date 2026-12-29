@@ -63,3 +63,11 @@ def test_cli_gds_preview_apply_and_error(tmp_path: Path, capsys) -> None:
 
     assert cli.main(["gds", "--input", str(tmp_path / "ausente.csv")]) == 1
     assert "ERRO [gds]" in capsys.readouterr().err
+
+
+def test_package_and_subpackage_versions_stay_in_sync() -> None:
+    import support_utils
+    import support_utils.core as core_pkg
+    import support_utils.hub as hub_pkg
+
+    assert support_utils.__version__ == core_pkg.__version__ == hub_pkg.__version__ == "1.0.0"

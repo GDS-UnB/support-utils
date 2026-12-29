@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import tkinter as tk
 from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,14 +22,17 @@ _NO_DISPLAY_MARKERS = (
 
 
 def _create_hub_app():
-    from support_utils.hub.app import SupportHubApp
-
     try:
-        app = SupportHubApp(initial_tab="home")
+        import tkinter as tk
+
+        from support_utils.hub.app import SupportHubApp
     except ModuleNotFoundError as exc:
         if not os.environ.get("CI") and exc.name in ("_tkinter", "tkinter"):
             pytest.skip(f"Ambiente local sem Tkinter instalado: {exc}")
         raise
+
+    try:
+        app = SupportHubApp(initial_tab="home")
     except tk.TclError as exc:
         msg = str(exc).lower()
         if not os.environ.get("CI") and any(marker in msg for marker in _NO_DISPLAY_MARKERS):
