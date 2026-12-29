@@ -15,6 +15,7 @@ Repositório de ferramentas práticas da equipe do **Guardiões da Saúde (UnB)*
 [CLI](#-uso-rápido-pelo-terminal-cli-unificada) •
 [Estrutura](#-estrutura-do-repositório) •
 [Documentação](#-documentação-técnica) •
+[Changelog](CHANGELOG.md) •
 [Versão anterior](#-versão-anterior-contingência)
 
 </div>
@@ -59,6 +60,8 @@ Escolha **uma** das opções abaixo:
 
 > **O que acontece na 1ª execução?**
 > Uma janela gráfica cria automaticamente o ambiente isolado `.venv/`, baixa as dependências testadas de [`requirements.txt`](requirements.txt) (internet necessária **apenas na 1ª vez** ou após atualizações) e registra o pacote. Nas próximas execuções, a Central abre **offline em menos de 1 segundo**.
+>
+> **Dica visual (Zoom e múltiplos monitores):** no Windows, a Central ajusta a nitidez automaticamente ao alternar entre monitores (*Per-Monitor DPI v2*). Em qualquer sistema (Windows, Linux ou macOS), você também pode usar o seletor **Zoom (`90%`–`125%`)** no canto inferior direito da barra de status.
 
 > [!IMPORTANT]
 > **Segurança e Privacidade (LGPD):** nenhuma ferramenta modifica suas planilhas originais — sempre são gerados novos arquivos de saída com aba de auditoria. Todo o processamento ocorre **100% localmente**, sem envio de dados para servidores externos.
@@ -143,6 +146,7 @@ support-utils/
 | [**Como Evoluir e Trocar Bibliotecas**](docs/EVOLUCAO.md) | Receitas práticas para substituir `pdfplumber`, `RapidFuzz`, validadores ou adicionar abas ao Hub. |
 | [**Resolução de Problemas**](docs/TROUBLESHOOTING.md) | Sintoma → Causa provável → Diagnóstico → Solução. |
 | [**Guia de Contribuição (`CONTRIBUTING.md`)**](CONTRIBUTING.md) | Setup com `uv`, sincronização de dependências, commits incrementais e PRs. |
+| [**Histórico de Versões (`CHANGELOG.md`)**](CHANGELOG.md) | Notas da versão atual (`v1.0.0`) e mudanças anteriores. |
 | [**Segurança e LGPD (`SECURITY_AND_PRIVACY.md`)**](SECURITY_AND_PRIVACY.md) | Política anti-PII, cadeia de suprimentos no CI e resposta a incidentes. |
 | [**CI e SonarCloud**](docs/GUIA_SONARCLOUD_E_CI.md) | Como funciona o pipeline GitHub Actions e o Quality Gate com OIDC Secretless. |
 

@@ -18,11 +18,13 @@ O workflow `.github/workflows/ci.yml` executa automaticamente em cada `push` ou 
    - `python scripts/check_pii.py` (bloqueia e-mails pessoais e CPFs validos fora de fixtures sinteticas).
    - `python scripts/check_audit.py` (verifica vulnerabilidades corrigiveis no `requirements.txt`).
 3. **`tests` (Windows e Ubuntu × Python 3.10 e 3.12):**
-   - Executa `pytest --cov=src/support_utils --cov=scripts --cov-report=xml:coverage.xml --cov-report=term-missing` e publica o resumo percentual no **Job Summary**.
+   - Executa `pytest --cov=src/support_utils --cov=scripts --cov-report=xml:coverage.xml --cov-report=term-missing` — incluindo testes E2E, integracao e smoke GUI (`xvfb-run -a` + `python3-tk` no Ubuntu, nativo no Windows) — e publica o resumo percentual no **Job Summary**.
 4. **`sonarcloud`:**
    - Autentica automaticamente via **OIDC (Secretless Analysis)** usando `SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0` e `permissions: { contents: read, id-token: write }` — **sem precisar criar `SONAR_TOKEN` nem secrets no GitHub**.
    - Importa `coverage.xml` produzido pelo `pytest-cov`.
-   - Indexacao limpa via `sonar-project.properties`: `sonar.sources=src,scripts`, `sonar.tests=tests`, excluindo da metrica de cobertura apenas widgets declarativos desktop (`hub/views/`, `hub/components/`, `hub/app.py`, `hub/theme.py`, `hub/bootstrap_splash.py`, `**/__main__.py`).
+   - Indexacao limpa via `sonar-project.properties`: `sonar.sources=src,scripts`, `sonar.tests=tests`, excluindo da metrica de cobertura apenas adaptadores desktop/OS (`hub/views/`, `hub/components/`, `hub/app.py`, `hub/dpi.py`, `hub/theme.py`, `hub/bootstrap_splash.py`, `**/__main__.py`).
+5. **Release automatica (`.github/workflows/release.yml`):**
+   - Disparada por tags semanticas (`v*.*.*`), valida lockfile, anti-PII e testes headless, empacota o codigo limpo com `git archive` (`.zip` + `.sha256`) e publica a GitHub Release usando as notas de [`CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
