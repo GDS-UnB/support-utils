@@ -32,7 +32,9 @@ def _configure_dpi_and_scaling() -> None:
         import ctypes
 
         with contextlib.suppress(Exception):
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None:
+                windll.shcore.SetProcessDpiAwareness(1)
 
     custom_scale = parse_ui_scale_env(os.environ.get("SUPPORT_UTILS_SCALE"))
     if custom_scale is not None:
