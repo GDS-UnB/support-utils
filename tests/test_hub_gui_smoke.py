@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tkinter as tk
 from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,17 +14,32 @@ from support_utils.hub.presenters import FriendlyError
 from support_utils.hub.theme import NativeFontRegistry
 from tests.helpers_synthetic import create_semester_dataset
 
+_NO_DISPLAY_MARKERS = (
+    "no display",
+    "couldn't connect to display",
+    "cannot open display",
+    "can't find a usable init.tcl",
+)
+
 
 def _create_hub_app():
-    try:
-        from support_utils.hub.app import SupportHubApp
+    from support_utils.hub.app import SupportHubApp
 
+    try:
         app = SupportHubApp(initial_tab="home")
-        app.withdraw()
-        app.update_idletasks()
-        return app
-    except Exception as exc:
-        pytest.skip(f"Ambiente sem display Tkinter disponivel: {exc}")
+    except ModuleNotFoundError as exc:
+        if not os.environ.get("CI") and exc.name in ("_tkinter", "tkinter"):
+            pytest.skip(f"Ambiente local sem Tkinter instalado: {exc}")
+        raise
+    except tk.TclError as exc:
+        msg = str(exc).lower()
+        if not os.environ.get("CI") and any(marker in msg for marker in _NO_DISPLAY_MARKERS):
+            pytest.skip(f"Ambiente local sem display Tkinter disponivel: {exc}")
+        raise
+
+    app.withdraw()
+    app.update_idletasks()
+    return app
 
 
 @pytest.fixture(scope="module")
