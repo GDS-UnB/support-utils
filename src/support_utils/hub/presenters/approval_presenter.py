@@ -3,19 +3,71 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pandas as pd
 
+from support_utils.core.text import clean_digits, normalize_col_label, normalize_name
 from support_utils.reconciler import (
     ApplyResult,
     ApprovalDecision,
     DecisionValue,
     FieldUpdateSpec,
     ReviewDecisionApplier,
+    SourceTier,
     TabularReaderFactory,
 )
+
+_RESERVED_DETAIL_KEYS: frozenset[str] = frozenset(
+    {
+        "identificador_principal",
+        "nome_principal",
+        "email_principal",
+        "identificador_candidata",
+        "nome_candidata",
+        "email_candidata",
+        "regra_match",
+        "confianca",
+        "explicacao_humana",
+        "tipo_divergencia_id",
+        "outros_registros_associados",
+        "situacao",
+    }
+)
+
+
+@dataclass(frozen=True)
+class DecisionDetail:
+    """Detalhes comparativos estruturados (Original x Proposta) para inspecao humana."""
+
+    index: int
+    decision: DecisionValue
+    source_tier: SourceTier
+    rule: str
+    confidence: float
+    explanation: str
+    divergence_type: str
+    extra_records_note: str
+    original_id: str
+    proposed_id: str
+    id_differs: bool
+    original_name: str
+    proposed_name: str
+    name_differs: bool
+    original_email: str
+    proposed_email: str
+    email_differs: bool
+    base_row_found: bool
+    update_preview: tuple[str, str, str] | None
+    extra_fields: tuple[tuple[str, str], ...]
+
+
+def _clean_text(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    return str(value).strip()
 
 
 class ApprovalPresenter:
@@ -129,6 +181,128 @@ class ApprovalPresenter:
             "rejeitados": sum(1 for d in self.decisions if d.decision == "REJEITAR"),
             "pendentes": sum(1 for d in self.decisions if d.decision == "PENDENTE"),
         }
+
+    def _find_row_by_digits_key(self, actual_key: str, clean_k: str) -> pd.Series | None:
+        if not clean_k:
+            return None
+        for pos in range(len(self.base_df)):
+            if clean_digits(self.base_df.iloc[pos][actual_key]) == clean_k:
+                return self.base_df.iloc[pos]
+        return None
+
+    def _find_row_by_name(self, target_name: str) -> pd.Series | None:
+        if not target_name:
+            return None
+        name_col = next(
+            (str(c) for c in self.base_df.columns if normalize_col_label(c) in ("nome", "nome completo")),
+            None,
+        )
+        if not name_col:
+            return None
+        norm_target = normalize_name(target_name)
+        for pos in range(len(self.base_df)):
+            if normalize_name(self.base_df.iloc[pos][name_col]) == norm_target:
+                return self.base_df.iloc[pos]
+        return None
+
+    def _find_base_row(
+        self,
+        key_column: str,
+        target_key: str,
+        target_name: str,
+    ) -> pd.Series | None:
+        if self.base_df.empty or not key_column.strip():
+            return None
+        norm_cols = {normalize_col_label(c): str(c) for c in self.base_df.columns}
+        actual_key = norm_cols.get(normalize_col_label(key_column))
+        if actual_key is None:
+            return None
+        by_key = self._find_row_by_digits_key(actual_key, clean_digits(target_key))
+        if by_key is not None:
+            return by_key
+        return self._find_row_by_name(target_name)
+
+    def _build_update_preview(
+        self,
+        base_row: pd.Series | None,
+        candidate_row: dict[str, Any],
+        target_column: str,
+        source_column: str,
+    ) -> tuple[str, str, str] | None:
+        if base_row is None or not target_column.strip() or not source_column.strip():
+            return None
+        tgt_norm = normalize_col_label(target_column)
+        tgt_actual = next(
+            (str(c) for c in self.base_df.columns if normalize_col_label(c) == tgt_norm),
+            None,
+        )
+        src_norm = normalize_col_label(source_column)
+        src_actual = next(
+            (k for k in candidate_row if normalize_col_label(k) == src_norm),
+            None,
+        )
+        if tgt_actual is None or src_actual is None:
+            return None
+        return (tgt_actual, _clean_text(base_row[tgt_actual]), _clean_text(candidate_row[src_actual]))
+
+    def get_decision_detail(
+        self,
+        index: int,
+        key_column: str = "",
+        target_column: str = "",
+        source_column: str = "",
+    ) -> DecisionDetail:
+        """Retorna visao comparativa completa (Original x Proposta) para exibicao no pop-up."""
+        if not (0 <= index < len(self.decisions)):
+            raise IndexError(f"Indice de decisao invalido: {index}.")
+        dec = self.decisions[index]
+        row = dec.candidate_row
+        norm_row = {normalize_col_label(k): v for k, v in row.items()}
+
+        orig_id = _clean_text(norm_row.get("identificador principal")) or dec.target_key.strip()
+        prop_id = _clean_text(norm_row.get("identificador candidata"))
+        orig_name = _clean_text(norm_row.get("nome principal")) or dec.target_name.strip()
+        prop_name = _clean_text(norm_row.get("nome candidata"))
+        orig_email = _clean_text(norm_row.get("email principal"))
+        prop_email = _clean_text(norm_row.get("email candidata"))
+
+        id_differs = bool(orig_id or prop_id) and clean_digits(orig_id) != clean_digits(prop_id)
+        name_differs = bool(orig_name or prop_name) and normalize_name(orig_name) != normalize_name(prop_name)
+        email_differs = bool(orig_email or prop_email) and orig_email.lower() != prop_email.lower()
+
+        base_row = self._find_base_row(key_column, orig_id, orig_name)
+        preview = self._build_update_preview(base_row, row, target_column, source_column)
+
+        extra_fields = tuple(
+            (str(k), _clean_text(v))
+            for k, v in row.items()
+            if str(k).strip().lower() not in _RESERVED_DETAIL_KEYS
+            and "DECISAO_EQUIPE" not in str(k).upper()
+            and _clean_text(v) != ""
+        )
+
+        return DecisionDetail(
+            index=index,
+            decision=dec.decision,
+            source_tier=dec.source_tier,
+            rule=dec.rule,
+            confidence=dec.confidence,
+            explanation=dec.explanation or _clean_text(norm_row.get("explicacao humana")),
+            divergence_type=_clean_text(norm_row.get("tipo divergencia id")),
+            extra_records_note=_clean_text(norm_row.get("outros registros associados")),
+            original_id=orig_id,
+            proposed_id=prop_id,
+            id_differs=id_differs,
+            original_name=orig_name,
+            proposed_name=prop_name,
+            name_differs=name_differs,
+            original_email=orig_email,
+            proposed_email=prop_email,
+            email_differs=email_differs,
+            base_row_found=base_row is not None,
+            update_preview=preview,
+            extra_fields=extra_fields,
+        )
 
     def apply_and_export(
         self,

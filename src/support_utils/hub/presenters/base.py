@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import multiprocessing
+import queue
 import threading
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+TaskEventKind = Literal["progress", "done", "error", "cancelled"]
+ProgressCallback = Callable[[int, int, str], None]
 
 
 @dataclass(frozen=True)
@@ -16,6 +22,17 @@ class FriendlyError:
     what_happened: str
     how_to_fix: str
     technical_details: str = ""
+
+
+@dataclass(frozen=True)
+class TaskEvent:
+    """Evento imutavel enviado por worker thread ou processo filho via Queue."""
+
+    kind: TaskEventKind
+    payload: Any = None
+    step: int = 0
+    total: int = 0
+    message: str = ""
 
 
 def translate_exception(exc: Exception) -> FriendlyError:
@@ -61,22 +78,44 @@ def translate_exception(exc: Exception) -> FriendlyError:
 
 
 class TaskRunner:
-    """Executa tarefas pesadas em worker thread com suporte a cancelamento."""
+    """Executa tarefas pesadas em thread ou processo filho isolado com fila segura."""
 
     def __init__(self) -> None:
-        self._cancel_event = threading.Event()
+        self._cancel_event: Any = threading.Event()
         self._thread: threading.Thread | None = None
+        self._process: multiprocessing.process.BaseProcess | None = None
+        self._event_queue: Any = None
+        self._local_events: queue.Queue[TaskEvent] = queue.Queue()
+        self._terminal_emitted = False
 
     @property
-    def cancel_event(self) -> threading.Event:
+    def cancel_event(self) -> Any:
         return self._cancel_event
 
     @property
     def is_running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        thread_alive = self._thread is not None and self._thread.is_alive()
+        proc_alive = self._process is not None and self._process.is_alive()
+        return thread_alive or proc_alive
+
+    def _reset_local_state(self) -> None:
+        self._terminal_emitted = False
+        while True:
+            try:
+                self._local_events.get_nowait()
+            except queue.Empty:
+                break
 
     def cancel(self) -> None:
         self._cancel_event.set()
+        if self._process is not None and self._process.is_alive():
+            self._process.terminate()
+            self._process.join(timeout=1.0)
+            if not self._terminal_emitted:
+                self._terminal_emitted = True
+                self._local_events.put(
+                    TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario.")
+                )
 
     def run_async(
         self,
@@ -84,14 +123,115 @@ class TaskRunner:
         on_success: Callable[[Any], None],
         on_error: Callable[[FriendlyError], None],
     ) -> None:
-        self._cancel_event.clear()
+        """Execucao assincrona simples em worker thread (retrocompativel)."""
+        cancel_ev = threading.Event()
+        self._cancel_event = cancel_ev
 
         def _worker() -> None:
             try:
-                result = fn(self._cancel_event)
+                result = fn(cancel_ev)
                 on_success(result)
             except Exception as exc:
                 on_error(translate_exception(exc))
 
         self._thread = threading.Thread(target=_worker, daemon=True)
         self._thread.start()
+
+    def run_queued_thread(
+        self,
+        fn: Callable[[ProgressCallback, threading.Event], Any],
+    ) -> None:
+        """Executa tarefa I/O em thread daemon enviando eventos apenas pela Queue."""
+        self.cleanup()
+        self._reset_local_state()
+        event_q: queue.Queue[TaskEvent] = queue.Queue()
+        cancel_ev = threading.Event()
+        self._event_queue = event_q
+        self._cancel_event = cancel_ev
+
+        def _progress(step: int, total: int, message: str) -> None:
+            event_q.put(TaskEvent(kind="progress", step=step, total=total, message=message))
+
+        def _worker() -> None:
+            try:
+                result = fn(_progress, cancel_ev)
+                if cancel_ev.is_set():
+                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                else:
+                    event_q.put(TaskEvent(kind="done", payload=result))
+            except Exception as exc:
+                if cancel_ev.is_set():
+                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                else:
+                    event_q.put(TaskEvent(kind="error", payload=translate_exception(exc)))
+
+        self._thread = threading.Thread(target=_worker, daemon=True)
+        self._thread.start()
+
+    def run_in_process(
+        self,
+        worker_fn: Callable[..., None],
+        kwargs: dict[str, Any],
+    ) -> None:
+        """Executa tarefa CPU/GIL pesada em processo filho isolado (spawn no Windows)."""
+        self.cleanup()
+        self._reset_local_state()
+        ctx = multiprocessing.get_context("spawn")
+        event_q = ctx.Queue()
+        cancel_ev = ctx.Event()
+        self._event_queue = event_q
+        self._cancel_event = cancel_ev
+
+        proc_kwargs = {**kwargs, "event_queue": event_q, "cancel_event": cancel_ev}
+        self._process = ctx.Process(target=worker_fn, kwargs=proc_kwargs, daemon=True)
+        self._process.start()
+
+    def _drain_queue(self, q: Any, out: list[TaskEvent]) -> None:
+        if q is None:
+            return
+        while True:
+            try:
+                event: TaskEvent = q.get_nowait()
+            except (queue.Empty, OSError, ValueError):
+                break
+            if event.kind in ("done", "error", "cancelled"):
+                self._terminal_emitted = True
+            out.append(event)
+
+    def poll_events(self) -> list[TaskEvent]:
+        """Drena todos os eventos pendentes de forma nao-bloqueante na thread principal."""
+        events: list[TaskEvent] = []
+        self._drain_queue(self._event_queue, events)
+        self._drain_queue(self._local_events, events)
+
+        if self._process is not None and not self._process.is_alive() and not self._terminal_emitted:
+            exit_code = self._process.exitcode
+            self._terminal_emitted = True
+            if self._cancel_event.is_set():
+                events.append(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+            elif exit_code not in (0, None):
+                events.append(
+                    TaskEvent(
+                        kind="error",
+                        payload=FriendlyError(
+                            what_happened=f"O processo em segundo plano foi encerrado inesperadamente (codigo {exit_code}).",
+                            how_to_fix="Tente novamente com arquivos menores ou clique em 'Copiar diagnostico tecnico'.",
+                        ),
+                    )
+                )
+        return events
+
+    def cleanup(self) -> None:
+        """Fecha fila IPC e aguarda encerramento breve do processo filho."""
+        if self._process is not None:
+            if self._process.is_alive():
+                self._process.terminate()
+            self._process.join(timeout=0.3)
+            self._process = None
+        if self._event_queue is not None and hasattr(self._event_queue, "close"):
+            with contextlib.suppress(OSError, ValueError):
+                self._event_queue.close()
+                if hasattr(self._event_queue, "join_thread"):
+                    self._event_queue.join_thread()
+        self._event_queue = None
+        self._thread = None

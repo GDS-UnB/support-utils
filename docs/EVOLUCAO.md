@@ -67,7 +67,21 @@ registry = create_default_validator_registry().register_preset(
 )
 ```
 
-## 4. Adicionar uma nova tela ao Hub Grafico (`src/support_utils/hub/`)
+## 4. Plugar um alinhador customizado ou aliases externos no `unifier/`
+
+Implemente `support_utils.unifier.ColumnAligner` (`align(headers_by_file, samples_by_file=None) -> PositionalUnionPlan`) ou forneca equivalencias organizacionais opacas via arquivo JSON sem alterar codigo Python:
+
+```python
+from pathlib import Path
+
+from support_utils.unifier import HybridSchemaAligner, load_aliases_from_json, suggest_positional_union
+
+aliases = load_aliases_from_json(Path("configs/unifier/aliases.json"))
+aligner = HybridSchemaAligner(alias_map=aliases, threshold=0.62)
+plan = suggest_positional_union(headers_by_file, samples_by_file=samples_by_file, aligner=aligner)
+```
+
+## 5. Adicionar uma nova tela ao Hub Grafico (`src/support_utils/hub/`)
 
 1. Crie a logica testavel sem display em `src/support_utils/hub/presenters/<nova>_presenter.py`.
 2. Crie a tela visual minimalista em `src/support_utils/hub/views/<nova>_view.py` herdando de `BaseModuleView` e reutilizando `ErrorCard`, `ProgressPanel`, `HelpDialog` e `PreviewTable`.

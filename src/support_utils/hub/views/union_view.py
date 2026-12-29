@@ -8,7 +8,12 @@ from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.hub.components import PreviewTable
+from support_utils.hub.components import PreviewTable, Tooltip, UnionGridEditorDialog
+from support_utils.hub.components.union_grid_dialog import (
+    RowDragController,
+    build_order_cell,
+    build_remove_button,
+)
 from support_utils.hub.presenters import FriendlyError, UnionPresenter
 from support_utils.hub.theme import FONTS, PALETTE
 from support_utils.hub.views.base_view import BaseModuleView
@@ -18,24 +23,28 @@ class UnionView(BaseModuleView):
     """Permite escolher multiplas tabelas, alinhar colunas por ordem e definir nomes finais."""
 
     BLANK_LABEL = "[Em branco]"
+    INLINE_PAGE_SIZE = 3
 
     def __init__(self, master: Any) -> None:
         super().__init__(master)
         self._presenter = UnionPresenter()
         self._preset_labels = self._presenter.available_presets()
         self._label_to_preset = {lbl: key for key, lbl in self._preset_labels.items()}
+        self._page_offset = 0
 
         self.build_header(
             title="Juntar Planilhas (UNION estilo PowerBI)",
             subtitle="Empilhe varias tabelas (1a coluna com 1a, 2a com 2a) e escolha o nome final de cada coluna.",
             help_title="Juntar Planilhas (UNION estilo PowerBI)",
             help_text=(
-                "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados.\n"
-                "2. Na grade, cada linha (#1, #2...) representa uma coluna final do arquivo unido.\n"
-                "   • A unificacao ocorre pela ordem: 1a coluna com 1a, 2a com 2a.\n"
-                "   • Em 'Nome final', escolha um dos nomes existentes ou digite um nome novo.\n"
-                "   • Se algum arquivo nao tiver determinada coluna, selecione '[Em branco]'.\n"
-                "3. Clique em 'Unificar planilhas'. O arquivo sera salvo sem alterar os originais."
+                "1. Escolha todos os arquivos CSV ou XLSX que serao empilhados (sem limite fixo de arquivos).\n"
+                "2. Na grade, cada linha (1, 2...) representa uma coluna final do arquivo unido.\n"
+                "   • 'Auto-alinhar parecidas' combina nomes, abreviacoes (ex: 'Mat.' / 'Dt. Nasc.') e perfil dos dados.\n"
+                "   • Para reordenar, arraste a alca '⋮⋮' ou escolha/digite o numero na coluna 'Ordem'.\n"
+                "   • Para remover uma posicao, clique no '✕' fixo a direita (use 'Desfazer' se precisar recuperar).\n"
+                "   • Se houver mais de 3 arquivos, navegue com '◀ / ▶' ou clique em 'Expandir grade' para ver todos lado a lado.\n"
+                "   • Em 'Nome final', escolha um nome existente ou digite um novo. Use '[Em branco]' se o arquivo nao tiver a coluna.\n"
+                "3. Clique em 'Unificar planilhas'. Os arquivos originais nunca sao alterados."
             ),
         )
 
@@ -65,33 +74,60 @@ class UnionView(BaseModuleView):
 
         # Passo 2: Grade de alinhamento posicional
         step2 = self.create_card()
-        s2_head = ctk.CTkFrame(step2, fg_color="transparent")
-        s2_head.pack(fill="x", padx=16, pady=(12, 6))
         ctk.CTkLabel(
-            s2_head,
+            step2,
             text="Passo 2 — Alinhamento por ordem e nome final das colunas",
             font=FONTS["body_bold"],
-        ).pack(side="left")
+        ).pack(anchor="w", padx=16, pady=(12, 6))
+
+        s2_tools = ctk.CTkFrame(step2, fg_color="transparent")
+        s2_tools.pack(fill="x", padx=16, pady=(0, 8))
         ctk.CTkButton(
-            s2_head,
+            s2_tools,
+            text="Auto-alinhar parecidas",
+            width=155,
+            command=self._auto_align,
+            fg_color=PALETTE["accent"],
+            hover_color="#1D4ED8",
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            s2_tools,
             text="+ Adicionar posicao",
             width=135,
             command=self._add_position,
             fg_color=PALETTE["neutral_bg"],
             text_color=PALETTE["text"],
             hover_color="#CBD5E1",
-        ).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(
-            s2_head,
-            text="Auto-alinhar parecidas",
-            width=155,
-            command=self._auto_align,
-            fg_color=PALETTE["accent"],
-            hover_color="#1D4ED8",
-        ).pack(side="right")
+        ).pack(side="left", padx=(0, 6))
+        self._undo_btn = ctk.CTkButton(
+            s2_tools,
+            text="Desfazer",
+            width=92,
+            command=self._undo,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="disabled",
+        )
+        self._undo_btn.pack(side="left")
+        self._expand_btn = ctk.CTkButton(
+            s2_tools,
+            text="Expandir grade",
+            width=160,
+            command=self._open_expanded_grid,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="disabled",
+        )
+        self._expand_btn.pack(side="right")
+
+        self._pager_bar = ctk.CTkFrame(step2, fg_color="transparent")
+        self._pager_bar.pack(fill="x", padx=16, pady=(0, 4))
 
         self._grid_container = ctk.CTkFrame(step2, fg_color="transparent")
         self._grid_container.pack(fill="x", padx=16, pady=(0, 10))
+        self._drag_ctrl = RowDragController(self._grid_container, self._reorder_position)
         ctk.CTkLabel(
             self._grid_container,
             text="Selecione arquivos no Passo 1 para montar a grade de colunas.",
@@ -190,6 +226,7 @@ class UnionView(BaseModuleView):
         )
         if loaded and not self._out_var.get().strip():
             self._out_var.set(str(loaded[0].path.parent / "consolidado_output"))
+        self._page_offset = 0
         self._rebuild_grid()
         self._refresh_preview()
         self._refresh_run_button()
@@ -208,12 +245,157 @@ class UnionView(BaseModuleView):
         self._rebuild_grid()
         self._refresh_preview()
 
+    def _shift_page(self, delta: int) -> None:
+        ok_count = sum(1 for t in self._presenter.state.tables if not t.error)
+        max_offset = max(0, ok_count - self.INLINE_PAGE_SIZE)
+        self._page_offset = max(0, min(max_offset, self._page_offset + delta))
+        self._rebuild_grid()
+
+    def _open_expanded_grid(self) -> None:
+        def _after_close() -> None:
+            self._rebuild_grid()
+            self._refresh_preview()
+            self._refresh_run_button()
+
+        UnionGridEditorDialog(self, self._presenter, on_close=_after_close)
+
+    def _render_pager(self, ok_count: int) -> list[Any]:
+        for child in self._pager_bar.winfo_children():
+            child.destroy()
+        ok_tables = [t for t in self._presenter.state.tables if not t.error]
+        if ok_count <= self.INLINE_PAGE_SIZE:
+            self._page_offset = 0
+            return ok_tables
+
+        max_offset = max(0, ok_count - self.INLINE_PAGE_SIZE)
+        self._page_offset = max(0, min(max_offset, self._page_offset))
+        start = self._page_offset
+        end = min(ok_count, start + self.INLINE_PAGE_SIZE)
+
+        ctk.CTkLabel(
+            self._pager_bar,
+            text=f"Mostrando arquivos {start + 1}–{end} de {ok_count}",
+            font=FONTS["small"],
+            text_color=PALETTE["text_muted"],
+        ).pack(side="left")
+        ctk.CTkButton(
+            self._pager_bar,
+            text="Proximo ▶",
+            width=90,
+            height=24,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="normal" if end < ok_count else "disabled",
+            command=lambda: self._shift_page(self.INLINE_PAGE_SIZE),
+        ).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(
+            self._pager_bar,
+            text="◀ Anterior",
+            width=90,
+            height=24,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            state="normal" if start > 0 else "disabled",
+            command=lambda: self._shift_page(-self.INLINE_PAGE_SIZE),
+        ).pack(side="right")
+        return ok_tables[start:end]
+
+    def _reorder_position(self, from_pos: int, to_pos: int) -> None:
+        if self._presenter.reorder_column_position(from_pos, to_pos):
+            self._rebuild_grid()
+            self._refresh_preview()
+
+    def _undo(self) -> None:
+        if self._presenter.undo():
+            self._rebuild_grid()
+            self._refresh_preview()
+            self._refresh_run_button()
+
+    @staticmethod
+    def _configure_inline_columns(frame: ctk.CTkFrame, num_files: int) -> None:
+        frame.grid_columnconfigure(0, minsize=84, weight=0)
+        frame.grid_columnconfigure(1, minsize=130, weight=2)
+        for i in range(num_files):
+            frame.grid_columnconfigure(2 + i, minsize=105, weight=1)
+        frame.grid_columnconfigure(2 + num_files, minsize=34, weight=0)
+
+    def _build_inline_header(self, visible_tables: list[Any]) -> None:
+        hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
+        hdr.pack(fill="x", pady=(0, 4))
+        self._configure_inline_columns(hdr, len(visible_tables))
+        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], anchor="w").grid(
+            row=0, column=0, sticky="w", padx=(8, 4), pady=5
+        )
+        ctk.CTkLabel(hdr, text="Nome final", font=FONTS["small"], anchor="w").grid(
+            row=0, column=1, sticky="ew", padx=4, pady=5
+        )
+        for idx, tbl in enumerate(visible_tables):
+            key = tbl.label or tbl.path.name
+            lbl = ctk.CTkLabel(hdr, text=key[:18], font=FONTS["small"], anchor="w")
+            lbl.grid(row=0, column=2 + idx, sticky="ew", padx=4, pady=5)
+            Tooltip(lbl, f"{key}\n{tbl.row_count} linha(s)")
+        ctk.CTkLabel(hdr, text="", width=30).grid(row=0, column=2 + len(visible_tables), padx=(2, 4))
+
+    def _build_inline_row(
+        self,
+        pos: int,
+        final_name: str,
+        total_pos: int,
+        visible_tables: list[Any],
+        existing_headers: list[str],
+    ) -> None:
+        row_f = ctk.CTkFrame(self._grid_container, fg_color="transparent")
+        row_f.pack(fill="x", pady=2)
+        self._configure_inline_columns(row_f, len(visible_tables))
+
+        order_cell, handle = build_order_cell(
+            row_f,
+            pos=pos,
+            total_positions=total_pos,
+            on_reorder=self._reorder_position,
+        )
+        order_cell.grid(row=0, column=0, sticky="w", padx=(4, 4), pady=2)
+
+        name_var = ctk.StringVar(value=final_name)
+        name_var.trace_add("write", lambda *_a, p=pos, v=name_var: self._on_final_name_change(p, v.get()))
+        ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, height=26).grid(
+            row=0, column=1, sticky="ew", padx=4, pady=2
+        )
+
+        for idx, tbl in enumerate(visible_tables):
+            key = tbl.label or tbl.path.name
+            bindings = self._presenter.state.file_bindings.get(key, [])
+            cur = bindings[pos] if pos < len(bindings) else None
+            col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
+            ctk.CTkComboBox(
+                row_f,
+                variable=col_var,
+                values=[self.BLANK_LABEL, *tbl.headers],
+                height=26,
+                state="readonly",
+                command=lambda val, fn=key, p=pos: self._on_binding_change(fn, p, val),
+            ).grid(row=0, column=2 + idx, sticky="ew", padx=4, pady=2)
+
+        build_remove_button(row_f, pos=pos, on_remove=self._remove_position).grid(
+            row=0, column=2 + len(visible_tables), sticky="e", padx=(2, 4), pady=2
+        )
+        self._drag_ctrl.register_row(pos, [row_f], handle)
+
     def _rebuild_grid(self) -> None:
+        self._drag_ctrl.clear()
         for child in self._grid_container.winfo_children():
             child.destroy()
 
         ok_tables = [t for t in self._presenter.state.tables if not t.error]
+        self._undo_btn.configure(state="normal" if self._presenter.can_undo else "disabled")
+        self._expand_btn.configure(
+            text=f"Expandir grade ({len(ok_tables)} arq.)" if ok_tables else "Expandir grade",
+            state="normal" if ok_tables else "disabled",
+        )
         if not ok_tables:
+            self._render_pager(0)
             ctk.CTkLabel(
                 self._grid_container,
                 text="Nenhum arquivo valido carregado.",
@@ -221,64 +403,16 @@ class UnionView(BaseModuleView):
             ).pack(anchor="w", pady=6)
             return
 
+        visible_tables = self._render_pager(len(ok_tables))
         existing_headers = self._presenter.all_existing_headers()
         self._val_col_combo.configure(values=list(self._presenter.state.final_columns))
         if self._presenter.state.final_columns and not self._val_col_var.get():
             self._val_col_var.set(self._presenter.state.final_columns[0])
 
-        hdr = ctk.CTkFrame(self._grid_container, fg_color=PALETTE["bg"], corner_radius=6)
-        hdr.pack(fill="x", pady=(0, 4))
-        ctk.CTkLabel(hdr, text="Ordem", font=FONTS["small"], width=55).pack(side="left", padx=4)
-        ctk.CTkLabel(hdr, text="Nome final (escolha ou digite)", font=FONTS["small"], width=190).pack(
-            side="left", padx=4
-        )
-        for tbl in ok_tables[:4]:
-            ctk.CTkLabel(hdr, text=tbl.path.name[:20], font=FONTS["small"], width=145).pack(
-                side="left", padx=4
-            )
-        if len(ok_tables) > 4:
-            ctk.CTkLabel(hdr, text=f"+{len(ok_tables) - 4} arq.", font=FONTS["small"]).pack(
-                side="left", padx=4
-            )
-
+        self._build_inline_header(visible_tables)
+        total_pos = len(self._presenter.state.final_columns)
         for pos, final_name in enumerate(self._presenter.state.final_columns):
-            row_f = ctk.CTkFrame(self._grid_container, fg_color="transparent")
-            row_f.pack(fill="x", pady=2)
-
-            ctk.CTkLabel(row_f, text=f"#{pos + 1}", font=FONTS["body_bold"], width=55).pack(
-                side="left", padx=4
-            )
-            name_var = ctk.StringVar(value=final_name)
-            name_var.trace_add(
-                "write",
-                lambda *_a, p=pos, v=name_var: self._on_final_name_change(p, v.get()),
-            )
-            ctk.CTkComboBox(row_f, variable=name_var, values=existing_headers, width=190).pack(
-                side="left", padx=4
-            )
-
-            for tbl in ok_tables[:4]:
-                cur = self._presenter.state.file_bindings.get(tbl.path.name, [])[pos]
-                col_var = ctk.StringVar(value=cur if cur else self.BLANK_LABEL)
-                cb = ctk.CTkComboBox(
-                    row_f,
-                    variable=col_var,
-                    values=[self.BLANK_LABEL, *tbl.headers],
-                    width=145,
-                    state="readonly",
-                    command=lambda val, fn=tbl.path.name, p=pos: self._on_binding_change(fn, p, val),
-                )
-                cb.pack(side="left", padx=4)
-
-            ctk.CTkButton(
-                row_f,
-                text="✕",
-                width=30,
-                fg_color=PALETTE["error_bg"],
-                text_color=PALETTE["error_fg"],
-                hover_color="#FECACA",
-                command=lambda p=pos: self._remove_position(p),
-            ).pack(side="right", padx=4)
+            self._build_inline_row(pos, final_name, total_pos, visible_tables, existing_headers)
 
     def _on_final_name_change(self, pos: int, value: str) -> None:
         self._presenter.set_final_column_name(pos, value)
@@ -313,8 +447,6 @@ class UnionView(BaseModuleView):
             self._run_btn.configure(state="disabled")
         if self._open_btn is not None:
             self._open_btn.configure(state="disabled")
-        if self._progress is not None:
-            self._progress.start("Unificando planilhas...")
 
         out_dir = self._out_var.get()
         fmt = self._format_var.get()
@@ -322,26 +454,29 @@ class UnionView(BaseModuleView):
         preset_key = self._label_to_preset.get(self._preset_var.get(), "")
         val_col = self._val_col_var.get()
 
-        def _work(cancel_event: Any) -> Any:
+        def _work(on_progress: Any, cancel_event: Any) -> Any:
             return self._presenter.execute(
                 output_dir=out_dir,
                 output_format=fmt,
                 include_origin=include_origin,
                 validation_preset=preset_key,
                 validation_column=val_col,
-                on_progress=lambda s, t, m: (
-                    self.after(0, self._progress.update_progress, s, t, m)
-                    if self._progress is not None
-                    else None
-                ),
+                on_progress=on_progress,
                 cancel_event=cancel_event,
             )
 
-        self._runner.run_async(
-            _work,
-            lambda payload: self.after(0, self._on_done, payload),
-            lambda ferr: self.after(0, self._on_error, ferr),
+        self.run_background_task(
+            start_message="Unificando planilhas...",
+            thread_fn=_work,
+            on_done=self._on_done,
+            on_error=self._on_error,
+            on_cancelled=self._on_cancelled,
         )
+
+    def _on_cancelled(self, message: str) -> None:
+        self._refresh_run_button()
+        if self._progress is not None:
+            self._progress.finish(message, ok=False, cancelled=True)
 
     def _on_done(self, payload: Any) -> None:
         result, written = payload

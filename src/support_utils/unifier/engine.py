@@ -15,6 +15,7 @@ from .models import (
     FileReadReport,
     UnificationOptions,
     UnificationResult,
+    build_unique_file_labels,
 )
 from .schema import ColumnMapper, apply_positional_union
 from .validators import ValidatorRegistry, apply_validations, create_default_validator_registry
@@ -61,35 +62,37 @@ class UnificationEngine:
     ) -> tuple[list[FileReadReport], dict[str, pd.DataFrame]]:
         reports: list[FileReadReport] = []
         raw_tables: dict[str, pd.DataFrame] = {}
+        labels = build_unique_file_labels(files)
         total_files = len(files)
 
         for idx, file_path in enumerate(files, start=1):
+            label = labels[Path(file_path)]
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("Unificacao cancelada pelo usuario.")
             if on_progress is not None:
-                on_progress(idx, total_files, f"Lendo arquivo {idx} de {total_files}: {file_path.name}")
-            report, df = self._read_single_file(file_path, opts)
+                on_progress(idx, total_files, f"Lendo arquivo {idx} de {total_files}: {label}")
+            report, df = self._read_single_file(file_path, label, opts)
             reports.append(report)
             if df is not None:
-                raw_tables[file_path.name] = df
+                raw_tables[label] = df
 
         return reports, raw_tables
 
     def _read_single_file(
-        self, file_path: Path, opts: UnificationOptions
+        self, file_path: Path, label: str, opts: UnificationOptions
     ) -> tuple[FileReadReport, pd.DataFrame | None]:
         try:
             df = self._reader_factory.read(file_path, sheet_name=opts.sheet_name, engine=opts.excel_engine)
         except Exception as exc:
             err_msg = str(exc) or type(exc).__name__
             if opts.read_error_policy == "interromper":
-                raise RuntimeError(f"Erro ao ler '{file_path.name}': {err_msg}") from exc
-            return FileReadReport(filename=file_path.name, rows=0, status="ERRO", error=err_msg), None
+                raise RuntimeError(f"Erro ao ler '{label}': {err_msg}") from exc
+            return FileReadReport(filename=label, rows=0, status="ERRO", error=err_msg), None
 
         cols = tuple(str(c) for c in df.columns)
         if df.empty:
-            return FileReadReport(filename=file_path.name, rows=0, status="VAZIO", columns_found=cols), None
-        return FileReadReport(filename=file_path.name, rows=len(df), status="OK", columns_found=cols), df
+            return FileReadReport(filename=label, rows=0, status="VAZIO", columns_found=cols), None
+        return FileReadReport(filename=label, rows=len(df), status="OK", columns_found=cols), df
 
     @staticmethod
     def _attach_origin(mapped: pd.DataFrame, filename: str) -> pd.DataFrame:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -45,19 +45,53 @@ class PdfPlumberExtractor:
             return len(pdf.pages)
 
     def extract_tables(self, pdf_path: Path, options: ConversionOptions) -> Iterator[ExtractedTable]:
+        for _, table in self.iter_tables_single_pass(pdf_path, options):
+            if table is not None:
+                yield table
+
+    @staticmethod
+    def _iter_page_extracted_tables(
+        page_idx: int,
+        page: Any,
+        settings: dict[str, Any] | None,
+    ) -> list[ExtractedTable]:
+        tables = page.extract_tables(table_settings=settings) if settings else page.extract_tables()
+        return [
+            ExtractedTable(
+                page_number=page_idx,
+                rows=tuple(tuple(cell for cell in row) for row in table),
+            )
+            for table in (tables or ())
+            if table
+        ]
+
+    def iter_tables_single_pass(
+        self,
+        pdf_path: Path,
+        options: ConversionOptions,
+        on_page: Callable[[int, int], None] | None = None,
+        cancel_event: Any = None,
+    ) -> Iterator[tuple[int, ExtractedTable | None]]:
+        """Abre o PDF uma unica vez, reportando progresso antes de cada pagina."""
         import pdfplumber
 
         settings = _build_pdfplumber_settings(options.strategy)
         with pdfplumber.open(pdf_path) as pdf:
+            total_pages = len(pdf.pages)
+            if total_pages == 0:
+                yield (0, None)
+                return
             for page_idx, page in enumerate(pdf.pages, start=1):
-                tables = page.extract_tables(table_settings=settings) if settings else page.extract_tables()
-                if not tables:
+                if cancel_event is not None and cancel_event.is_set():
+                    return
+                if on_page is not None:
+                    on_page(page_idx, total_pages)
+                extracted = self._iter_page_extracted_tables(page_idx, page, settings)
+                if not extracted:
+                    yield (total_pages, None)
                     continue
-                for table in tables:
-                    if not table:
-                        continue
-                    frozen_rows = tuple(tuple(cell for cell in row) for row in table)
-                    yield ExtractedTable(page_number=page_idx, rows=frozen_rows)
+                for table in extracted:
+                    yield (total_pages, table)
 
 
 class ExtractorRegistry:

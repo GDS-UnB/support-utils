@@ -170,3 +170,101 @@ def test_pdfplumber_extractor_with_mock(tmp_path: Path, monkeypatch: pytest.Monk
     tables = list(ext.extract_tables(pdf, ConversionOptions(strategy="lattice")))
     assert len(tables) == 1
     assert tables[0].page_number == 1
+
+
+def test_pdfplumber_single_pass_progress_empty_pages_and_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import types
+
+    from support_utils.pdf_converter.extractors import PdfPlumberExtractor
+
+    open_calls = 0
+
+    class _FakePage:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def extract_tables(self, table_settings=None):
+            return self._rows
+
+    class _FakePdf:
+        def __init__(self, pages):
+            self.pages = pages
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+    pages_seq = [
+        _FakePage([]),  # pagina sem tabela
+        _FakePage([[["MAT", "NOME"], ["1", "Ana"]]]),
+        _FakePage([[["2", "Bruno"]]]),
+    ]
+
+    def _fake_open(_p):
+        nonlocal open_calls
+        open_calls += 1
+        return _FakePdf(pages_seq)
+
+    monkeypatch.setitem(__import__("sys").modules, "pdfplumber", types.SimpleNamespace(open=_fake_open))
+
+    pdf = tmp_path / "single_pass.pdf"
+    pdf.write_bytes(b"%PDF")
+    progress_events: list[tuple[int, int, str]] = []
+    reg = ExtractorRegistry().register(PdfPlumberExtractor())
+    engine = PdfConversionEngine(registry=reg)
+
+    res = engine.convert_file(
+        pdf,
+        options=ConversionOptions(output_format="csv"),
+        on_progress=lambda s, t, m: progress_events.append((s, t, m)),
+    )
+    assert res.success is True
+    assert open_calls == 1
+    assert res.total_pages == 3
+    assert res.pages_without_tables == (1,)
+    assert any("pagina 1 de 3" in msg for _, _, msg in progress_events)
+    assert any("Salvando planilhas" in msg for _, _, msg in progress_events)
+
+    # Cancelamento durante a leitura
+    cancel_ev = threading.Event()
+    cancel_ev.set()
+    res_cancel = engine.convert_file(
+        pdf,
+        options=ConversionOptions(output_format="csv"),
+        cancel_event=cancel_ev,
+    )
+    assert res_cancel.success is False
+    assert "cancelada" in (res_cancel.error or "").lower()
+
+    # PDF com 0 paginas
+    pages_seq.clear()
+    open_calls = 0
+    empty_res = list(PdfPlumberExtractor().iter_tables_single_pass(pdf, ConversionOptions()))
+    assert empty_res == [(0, None)]
+    assert open_calls == 1
+
+
+def test_batch_conversion_reports_composite_subprogress(tmp_path: Path) -> None:
+    pdf_a = tmp_path / "a.pdf"
+    pdf_b = tmp_path / "b.pdf"
+    pdf_a.write_bytes(b"%PDF")
+    pdf_b.write_bytes(b"%PDF")
+
+    tables = [ExtractedTable(page_number=1, rows=(("ID", "NOME"), ("1", "Teste")))]
+    reg = ExtractorRegistry().register(_FakeExtractor(tables, total_pages=1))
+    events: list[tuple[int, int, str]] = []
+
+    batch = PdfConversionEngine(registry=reg).convert_path(
+        tmp_path,
+        options=ConversionOptions(extractor_name="fake", output_format="csv"),
+        on_progress=lambda s, t, m: events.append((s, t, m)),
+    )
+    assert batch.succeeded == 2
+    assert any("PDF 1/2 (a.pdf)" in m for _, _, m in events)
+    assert any("PDF 2/2 (b.pdf)" in m for _, _, m in events)
+    assert any(t == 200 for _, t, _ in events)

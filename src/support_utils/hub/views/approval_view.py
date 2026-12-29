@@ -7,6 +7,7 @@ from typing import Any
 
 import customtkinter as ctk
 
+from support_utils.hub.components import DecisionDetailDialog, Tooltip
 from support_utils.hub.presenters import ApprovalPresenter, FriendlyError, translate_exception
 from support_utils.hub.theme import FONTS, PALETTE, SPACING
 from support_utils.hub.views.base_view import BaseModuleView
@@ -153,6 +154,18 @@ class ApprovalView(BaseModuleView):
         ctk.CTkLabel(row, text=info, font=FONTS["small"], text_color=PALETTE["text"], anchor="w").pack(
             side="left", fill="x", expand=True, padx=10, pady=6
         )
+        detail_btn = ctk.CTkButton(
+            row,
+            text="?",
+            width=28,
+            height=26,
+            fg_color=PALETTE["neutral_bg"],
+            text_color=PALETTE["text"],
+            hover_color="#CBD5E1",
+            command=lambda i=idx: self._open_detail(i),
+        )
+        detail_btn.pack(side="left", padx=(2, 4), pady=4)
+        Tooltip(detail_btn, "Ver detalhes comparativos: Original x Proposta")
         for label, val in [("Aprovar", "APROVAR"), ("Rejeitar", "REJEITAR"), ("Pendente", "PENDENTE")]:
             is_sel = dec.decision == val
             ctk.CTkButton(
@@ -195,6 +208,26 @@ class ApprovalView(BaseModuleView):
                 font=FONTS["small"],
                 text_color=PALETTE["text_muted"],
             ).pack(pady=6)
+
+    def _open_detail(self, index: int) -> None:
+        try:
+            detail = self._presenter.get_decision_detail(
+                index,
+                key_column=self._key_col_var.get(),
+                target_column=self._target_col_var.get(),
+                source_column=self._source_col_var.get(),
+            )
+            DecisionDetailDialog(self, detail, on_decide=self._decide_from_dialog)
+        except Exception as exc:
+            self.show_error(translate_exception(exc))
+
+    def _decide_from_dialog(self, index: int, value: Any) -> str | None:
+        self.clear_error()
+        err_msg = self._presenter.set_decision(index, value)
+        if err_msg:
+            return err_msg
+        self._render_decisions()
+        return None
 
     def _set_decision(self, index: int, value: Any) -> None:
         self.clear_error()

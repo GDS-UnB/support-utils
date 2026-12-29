@@ -222,3 +222,91 @@ def test_validator_presets_allowed_values_and_error_cases() -> None:
         reg.build(ValidationRuleSpec(column="A", preset="x"))
     with pytest.raises(ValueError, match="incompleta"):
         reg.build(ValidationRuleSpec(column="A"))
+
+
+def test_hybrid_aligner_abbreviations_veto_and_content_promotion(tmp_path: Path) -> None:
+    import json
+
+    from support_utils.unifier import (
+        HybridSchemaAligner,
+        build_unique_file_labels,
+        extract_column_profile,
+        hungarian_max_assignment,
+        lexical_header_similarity,
+        load_aliases_from_json,
+    )
+
+    # 1. Abreviação por truncamento + perfil compativel (Mat. == Matricula 9d)
+    df_a = pd.DataFrame(
+        {"Matrícula": ["211034567", "221098765"], "Data de Nascimento": ["01/02/2000", "03/04/2001"]}
+    )
+    df_b = pd.DataFrame({"Mat.": ["201011122", "231044455"], "Dt. Nasc.": ["05/06/2002", "07/08/1999"]})
+    plan_ok = suggest_positional_union(
+        {"a.csv": list(df_a.columns), "b.csv": list(df_b.columns)},
+        samples_by_file={"a.csv": df_a, "b.csv": df_b},
+    )
+    assert plan_ok.final_columns == ("MATRICULA", "DATA DE NASCIMENTO")
+    assert plan_ok.file_bindings["b.csv"] == ("Mat.", "Dt. Nasc.")
+
+    # 2. Veto por incompatibilidade de conteudo (Mat. = texto de disciplina != Matricula 9d)
+    df_c = pd.DataFrame({"Mat.": ["Calculo 1", "GDS", "Estruturas"]})
+    plan_veto = suggest_positional_union(
+        {"a.csv": ["Matrícula"], "c.csv": ["Mat."]},
+        samples_by_file={"a.csv": df_a[["Matrícula"]], "c.csv": df_c},
+    )
+    assert len(plan_veto.final_columns) == 2
+
+    # 3. Contracao consonantal + prefixo (Qtd. Quiz <-> Quantidade de Quizzes)
+    assert lexical_header_similarity("Qtd. Quiz", "Quantidade de Quizzes") >= 0.80
+
+    # 4. Promocao por overlap real de valores (RA <-> Matricula)
+    df_ra = pd.DataFrame({"RA": ["200000001", "200000002", "200000003"]})
+    df_mat = pd.DataFrame({"Matrícula": ["200000001", "200000002", "200000004"]})
+    plan_overlap = suggest_positional_union(
+        {"r.csv": ["RA"], "m.csv": ["Matrícula"]},
+        samples_by_file={"r.csv": df_ra, "m.csv": df_mat},
+    )
+    assert len(plan_overlap.final_columns) == 1
+
+    # 5. Promocao estrutural por tipo unico (Contato <-> E-mail)
+    df_em1 = pd.DataFrame({"E-mail": ["ana@exemplo.local", "bruno@exemplo.local"]})
+    df_em2 = pd.DataFrame({"Contato": ["carla@exemplo.local", "davi@exemplo.local"]})
+    plan_email = suggest_positional_union(
+        {"e1.csv": ["E-mail"], "e2.csv": ["Contato"]},
+        samples_by_file={"e1.csv": df_em1, "e2.csv": df_em2},
+    )
+    assert len(plan_email.final_columns) == 1
+
+    # 6. Protecao contra falsos positivos: Nota P1 vs Nota P2 e Nome do Aluno vs Nome do Professor
+    assert lexical_header_similarity("Nota P1", "Nota P2") <= 0.35
+    assert lexical_header_similarity("Nome do Aluno", "Nome do Professor") <= 0.50
+
+    # 7. Alocacao global 1-para-1 (Hungaro)
+    pairs = hungarian_max_assignment([[0.9, 0.2], [0.85, 0.8]])
+    assert sorted(pairs) == [(0, 0), (1, 1)]
+    assert hungarian_max_assignment([]) == []
+
+    # 8. Aliases externos declarativos via JSON
+    alias_file = tmp_path / "aliases.json"
+    alias_file.write_text(json.dumps({"IDENTIFICADOR": ["cod_interno", "id_legado"]}), encoding="utf-8")
+    alias_map = load_aliases_from_json(alias_file)
+    aligner = HybridSchemaAligner(alias_map=alias_map)
+    plan_alias = aligner.align({"f1.csv": ["cod_interno"], "f2.csv": ["id_legado"]})
+    assert plan_alias.final_columns == ("IDENTIFICADOR",)
+
+    # 9. Perfil vazio e homonimos
+    empty_prof = extract_column_profile(pd.Series(["", None]))
+    assert empty_prof.sample_count == 0
+    dir_a = tmp_path / "pasta_a"
+    dir_b = tmp_path / "pasta_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    fa = dir_a / "dados.csv"
+    fb = dir_b / "dados.csv"
+    fa.write_text("NOME,MATRICULA\nAna,200000001\n", encoding="utf-8-sig")
+    fb.write_text("NOME,MATRICULA\nBruno,200000002\n", encoding="utf-8-sig")
+    labels = build_unique_file_labels([fa, fb])
+    assert labels[fa] != labels[fb]
+    res = UnificationEngine().unify_files([fa, fb])
+    assert len(res.valid_df) == 2
+    assert set(res.valid_df["ORIGEM"]) == {labels[fa], labels[fb]}

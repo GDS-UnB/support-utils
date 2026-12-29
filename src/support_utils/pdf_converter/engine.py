@@ -72,7 +72,7 @@ class PdfConversionEngine:
         return headers
 
     @classmethod
-    def _extract_table_rows(
+    def _extract_fallback(
         cls,
         extractor: object,
         path: Path,
@@ -101,6 +101,67 @@ class PdfConversionEngine:
             )
 
         return headers, data_rows, pages_with_tables, False
+
+    @classmethod
+    def _extract_single_pass(
+        cls,
+        extractor: object,
+        path: Path,
+        opts: ConversionOptions,
+        pipeline: TableCleanerPipeline,
+        on_progress: ProgressCallback | None,
+        cancel_event: threading.Event | None,
+    ) -> tuple[list[str], list[list[str]], set[int], int, bool]:
+        pages_with_tables: set[int] = set()
+        headers: list[str] = []
+        data_rows: list[list[str]] = []
+        total_pages = 0
+
+        def _on_page(page_idx: int, total: int) -> None:
+            if on_progress is not None:
+                on_progress(
+                    page_idx,
+                    max(total, 1),
+                    f"Extraindo '{path.name}' — pagina {page_idx} de {total}...",
+                )
+
+        if on_progress is not None:
+            on_progress(0, 1, f"Abrindo '{path.name}'...")
+
+        stream = extractor.iter_tables_single_pass(  # type: ignore[attr-defined]
+            path, opts, on_page=_on_page, cancel_event=cancel_event
+        )
+        for pages_count, table in stream:
+            total_pages = pages_count
+            if cancel_event is not None and cancel_event.is_set():
+                return headers, data_rows, pages_with_tables, total_pages, True
+            if table is None:
+                continue
+            pages_with_tables.add(table.page_number)
+            headers = cls._append_cleaned_rows(
+                table.rows, table.page_number, opts, pipeline, headers, data_rows
+            )
+
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        return headers, data_rows, pages_with_tables, total_pages, cancelled
+
+    @staticmethod
+    def _make_batch_progress_cb(
+        on_progress: ProgressCallback,
+        file_idx: int,
+        total_files: int,
+        filename: str,
+    ) -> ProgressCallback:
+        overall_total = max(total_files, 1) * 100
+
+        def _sub_progress(page_step: int, page_total: int, page_msg: str) -> None:
+            ratio = max(0.0, min(1.0, page_step / max(page_total, 1)))
+            overall_step = (file_idx - 1) * 100 + int(100 * ratio)
+            on_progress(
+                overall_step, overall_total, f"PDF {file_idx}/{total_files} ({filename}) — {page_msg}"
+            )
+
+        return _sub_progress
 
     @staticmethod
     def _build_warnings(
@@ -145,19 +206,31 @@ class PdfConversionEngine:
         pipeline = self._build_cleaner_pipeline(opts)
 
         try:
-            total_pages = extractor.get_page_count(path)
-            if on_progress is not None:
-                on_progress(0, max(total_pages, 1), f"Abrindo '{path.name}' ({total_pages} pagina(s))...")
+            if hasattr(extractor, "iter_tables_single_pass"):
+                headers, data_rows, pages_with_tables, total_pages, cancelled = self._extract_single_pass(
+                    extractor, path, opts, pipeline, on_progress, cancel_event
+                )
+            else:
+                total_pages = extractor.get_page_count(path)
+                if on_progress is not None:
+                    on_progress(0, max(total_pages, 1), f"Abrindo '{path.name}' ({total_pages} pagina(s))...")
+                headers, data_rows, pages_with_tables, cancelled = self._extract_fallback(
+                    extractor, path, opts, pipeline, total_pages, on_progress, cancel_event
+                )
 
-            headers, data_rows, pages_with_tables, cancelled = self._extract_table_rows(
-                extractor, path, opts, pipeline, total_pages, on_progress, cancel_event
-            )
             if cancelled:
                 return FileConversionResult(
                     pdf_path=path,
                     total_pages=total_pages,
                     total_rows=len(data_rows),
                     error="Conversao cancelada pelo usuario.",
+                )
+
+            if on_progress is not None:
+                on_progress(
+                    max(total_pages, 1),
+                    max(total_pages, 1),
+                    f"Salvando planilhas de '{path.name}'...",
                 )
 
             pages_without_tables = tuple(p for p in range(1, total_pages + 1) if p not in pages_with_tables)
@@ -241,13 +314,17 @@ class PdfConversionEngine:
         for idx, pdf_file in enumerate(pdfs, start=1):
             if cancel_event is not None and cancel_event.is_set():
                 break
-            if on_progress is not None:
-                on_progress(idx, len(pdfs), f"Convertendo PDF {idx} de {len(pdfs)}: {pdf_file.name}")
+            sub_progress = (
+                self._make_batch_progress_cb(on_progress, idx, len(pdfs), pdf_file.name)
+                if on_progress is not None
+                else None
+            )
             results.append(
                 self.convert_file(
                     pdf_file,
                     output_dir=output_dir,
                     options=options,
+                    on_progress=sub_progress,
                     cancel_event=cancel_event,
                 )
             )

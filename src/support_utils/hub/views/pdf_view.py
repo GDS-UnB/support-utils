@@ -9,6 +9,7 @@ import customtkinter as ctk
 
 from support_utils.hub.components import Tooltip
 from support_utils.hub.presenters import FriendlyError, PdfPresenter
+from support_utils.hub.presenters.workers import run_pdf_conversion_worker
 from support_utils.hub.theme import FONTS, PALETTE
 from support_utils.hub.views.base_view import BaseModuleView
 
@@ -110,33 +111,26 @@ class PdfView(BaseModuleView):
             self._run_btn.configure(state="disabled")
         if self._open_btn is not None:
             self._open_btn.configure(state="disabled")
-        if self._progress is not None:
-            self._progress.start("Iniciando conversao do PDF...")
 
-        in_path = self._input_var.get()
-        out_dir = self._out_var.get()
-        fmt = self._format_var.get()
-        dedup = self._dedup_var.get()
-
-        def _work(cancel_event: Any) -> Any:
-            return self._presenter.convert(
-                input_path=in_path,
-                output_dir=out_dir,
-                output_format=fmt,
-                deduplicate_headers=dedup,
-                on_progress=lambda s, t, m: (
-                    self.after(0, self._progress.update_progress, s, t, m)
-                    if self._progress is not None
-                    else None
-                ),
-                cancel_event=cancel_event,
-            )
-
-        self._runner.run_async(
-            _work,
-            lambda batch: self.after(0, self._on_done, batch),
-            lambda ferr: self.after(0, self._on_error, ferr),
+        self.run_background_task(
+            start_message="Iniciando conversao do PDF em processo isolado...",
+            process_worker=run_pdf_conversion_worker,
+            process_kwargs={
+                "input_path": self._input_var.get(),
+                "output_dir": self._out_var.get(),
+                "output_format": self._format_var.get(),
+                "strategy": "default",
+                "deduplicate_headers": self._dedup_var.get(),
+            },
+            on_done=self._on_done,
+            on_error=self._on_error,
+            on_cancelled=self._on_cancelled,
         )
+
+    def _on_cancelled(self, message: str) -> None:
+        self._refresh_state()
+        if self._progress is not None:
+            self._progress.finish(message, ok=False, cancelled=True)
 
     def _on_done(self, batch: Any) -> None:
         self._refresh_state()

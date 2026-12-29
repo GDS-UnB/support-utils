@@ -12,6 +12,7 @@ import pandas as pd
 
 from support_utils.core.io import TabularReaderFactory
 from support_utils.unifier import (
+    ColumnAligner,
     OutputFormat,
     PositionalUnionPlan,
     UnificationEngine,
@@ -19,6 +20,7 @@ from support_utils.unifier import (
     UnificationResult,
     ValidationRuleSpec,
     apply_positional_union,
+    build_unique_file_labels,
     export_unification_result,
     get_preset_labels,
     suggest_positional_union,
@@ -34,6 +36,20 @@ class LoadedTableInfo:
     row_count: int
     df_sample: pd.DataFrame
     error: str = ""
+    label: str = ""
+
+
+def parse_order_input(raw: str, total_positions: int) -> int | None:
+    """Converte texto digitado na coluna Ordem (ex: '2' ou '#2') em indice 0-based."""
+    if total_positions <= 0:
+        return None
+    cleaned = str(raw or "").strip().lstrip("#").strip()
+    if not cleaned.isdigit():
+        return None
+    value = int(cleaned)
+    if 1 <= value <= total_positions:
+        return value - 1
+    return None
 
 
 @dataclass
@@ -48,6 +64,8 @@ class UnionState:
 class UnionPresenter:
     """Gerencia leitura de multiplas tabelas, alinhamento posicional, previa e execucao."""
 
+    MAX_HISTORY = 30
+
     def __init__(
         self,
         reader_factory: TabularReaderFactory | None = None,
@@ -56,15 +74,40 @@ class UnionPresenter:
         self._reader_factory = reader_factory or TabularReaderFactory.create_default()
         self._engine = engine or UnificationEngine(reader_factory=self._reader_factory)
         self.state = UnionState()
+        self._history: list[tuple[list[str], dict[str, list[str | None]]]] = []
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._history)
+
+    def _push_history(self) -> None:
+        snapshot = (
+            list(self.state.final_columns),
+            {k: list(v) for k, v in self.state.file_bindings.items()},
+        )
+        self._history.append(snapshot)
+        if len(self._history) > self.MAX_HISTORY:
+            self._history.pop(0)
+
+    def undo(self) -> bool:
+        """Restaura a ultima alteracao de colunas (Nielsen #3 — Controle e liberdade)."""
+        if not self._history:
+            return False
+        cols, bindings = self._history.pop()
+        self.state.final_columns = cols
+        self.state.file_bindings = bindings
+        return True
 
     @staticmethod
     def available_presets() -> dict[str, str]:
         return get_preset_labels()
 
     def load_files(self, paths: Sequence[Path]) -> list[LoadedTableInfo]:
+        labels = build_unique_file_labels(paths)
         loaded: list[LoadedTableInfo] = []
         for p in paths:
             path = Path(p)
+            label = labels[path]
             try:
                 df = self._reader_factory.read(path)
                 loaded.append(
@@ -72,7 +115,8 @@ class UnionPresenter:
                         path=path,
                         headers=[str(c) for c in df.columns],
                         row_count=len(df),
-                        df_sample=df.head(5),
+                        df_sample=df.head(50),
+                        label=label,
                     )
                 )
             except Exception as exc:
@@ -83,16 +127,21 @@ class UnionPresenter:
                         row_count=0,
                         df_sample=pd.DataFrame(),
                         error=str(exc),
+                        label=label,
                     )
                 )
         self.state.tables = loaded
+        self._history.clear()
         self.auto_align()
         return loaded
 
-    def auto_align(self) -> PositionalUnionPlan:
+    def auto_align(self, aligner: ColumnAligner | None = None) -> PositionalUnionPlan:
+        if self.state.final_columns:
+            self._push_history()
         ok_tables = [t for t in self.state.tables if not t.error]
-        headers_map = {t.path.name: t.headers for t in ok_tables}
-        plan = suggest_positional_union(headers_map)
+        headers_map = {(t.label or t.path.name): t.headers for t in ok_tables}
+        samples_map = {(t.label or t.path.name): t.df_sample for t in ok_tables}
+        plan = suggest_positional_union(headers_map, samples_by_file=samples_map, aligner=aligner)
         self.state.final_columns = list(plan.final_columns)
         self.state.file_bindings = {k: list(v) for k, v in plan.file_bindings.items()}
         return plan
@@ -107,6 +156,7 @@ class UnionPresenter:
         return seen
 
     def add_column_position(self, final_name: str = "") -> None:
+        self._push_history()
         idx = len(self.state.final_columns) + 1
         self.state.final_columns.append(final_name or f"COLUNA_{idx}")
         for fname in self.state.file_bindings:
@@ -115,6 +165,7 @@ class UnionPresenter:
     def remove_column_position(self, position: int) -> None:
         if not (0 <= position < len(self.state.final_columns)):
             return
+        self._push_history()
         self.state.final_columns.pop(position)
         for fname in self.state.file_bindings:
             if position < len(self.state.file_bindings[fname]):
@@ -128,19 +179,24 @@ class UnionPresenter:
         if filename in self.state.file_bindings and 0 <= position < len(self.state.final_columns):
             self.state.file_bindings[filename][position] = source_column or None
 
+    def reorder_column_position(self, from_pos: int, to_pos: int) -> bool:
+        """Move uma coluna de from_pos diretamente para to_pos mantendo todos os arquivos alinhados."""
+        total = len(self.state.final_columns)
+        if not (0 <= from_pos < total and 0 <= to_pos < total) or from_pos == to_pos:
+            return False
+        self._push_history()
+        moved_name = self.state.final_columns.pop(from_pos)
+        self.state.final_columns.insert(to_pos, moved_name)
+        for fname, row in self.state.file_bindings.items():
+            if len(row) == total:
+                moved_val = row.pop(from_pos)
+                row.insert(to_pos, moved_val)
+            else:
+                self.state.file_bindings[fname] = row
+        return True
+
     def move_column_position(self, position: int, direction: int) -> None:
-        target = position + direction
-        if not (
-            0 <= position < len(self.state.final_columns) and 0 <= target < len(self.state.final_columns)
-        ):
-            return
-        self.state.final_columns[position], self.state.final_columns[target] = (
-            self.state.final_columns[target],
-            self.state.final_columns[position],
-        )
-        for fname in self.state.file_bindings:
-            row = self.state.file_bindings[fname]
-            row[position], row[target] = row[target], row[position]
+        self.reorder_column_position(position, position + direction)
 
     def build_plan(self) -> PositionalUnionPlan:
         plan = PositionalUnionPlan(
@@ -164,7 +220,7 @@ class UnionPresenter:
 
     def build_preview(self, include_origin: bool = True) -> pd.DataFrame:
         plan = self.build_plan()
-        samples = {t.path.name: t.df_sample for t in self.state.tables if not t.error}
+        samples = {(t.label or t.path.name): t.df_sample.head(5) for t in self.state.tables if not t.error}
         return apply_positional_union(samples, plan, include_origin=include_origin).head(15)
 
     def execute(

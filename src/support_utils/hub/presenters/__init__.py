@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from .approval_presenter import ApprovalPresenter
-from .base import FriendlyError, TaskRunner, translate_exception
+from .approval_presenter import ApprovalPresenter, DecisionDetail
+from .base import FriendlyError, TaskEvent, TaskRunner, translate_exception
 from .gds_presenter import GdsPresenter
 from .pdf_presenter import PdfPresenter
 from .reconcile_presenter import ReconcilePresenter
-from .union_presenter import UnionPresenter
+from .union_presenter import UnionPresenter, parse_order_input
 
 __all__ = [
     "ApprovalPresenter",
+    "DecisionDetail",
     "FriendlyError",
     "GdsPresenter",
     "PdfPresenter",
     "ReconcilePresenter",
+    "TaskEvent",
     "TaskRunner",
     "UnionPresenter",
+    "parse_order_input",
     "translate_exception",
 ]
