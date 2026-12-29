@@ -190,6 +190,26 @@ class PdfView(BaseModuleView):
         if self._progress is not None:
             self._progress.finish(message, ok=False, cancelled=True)
 
+    def _show_completion_status(self, batch: Any) -> None:
+        if batch.failed > 0:
+            failed_names = ", ".join(f.pdf_path.name for f in batch.files if not f.success)
+            self._set_warning_banner(
+                f"Atenção: {batch.failed} arquivo(s) falharam ({failed_names}). "
+                "Os demais foram convertidos normalmente."
+            )
+            msg = f"Concluído com avisos: {batch.succeeded} convertido(s), {batch.failed} falha(s)."
+        elif batch.total_rows == 0:
+            self._set_warning_banner(
+                "Nenhuma linha de tabela foi encontrada. Se o PDF tiver texto selecionável, "
+                "tente mudar 'Modo de leitura' para 'Tabela sem bordas'. PDFs escaneados requerem OCR."
+            )
+            msg = "Concluído, mas 0 linhas foram extraídas."
+        else:
+            msg = f"Concluído! {batch.succeeded} arquivo(s) convertido(s), {batch.total_rows} linha(s) extraída(s)."
+
+        if self._progress is not None:
+            self._progress.finish(msg, ok=True)
+
     def _on_done(self, batch: Any) -> None:
         self._refresh_state()
         if batch.failed > 0 and batch.succeeded == 0:
@@ -210,30 +230,7 @@ class PdfView(BaseModuleView):
             self._last_output = str(first_ok.output_files[0].parent)
             if self._open_btn is not None:
                 self._open_btn.configure(state="normal")
-
-        if batch.failed > 0:
-            failed_names = ", ".join(f.pdf_path.name for f in batch.files if not f.success)
-            self._set_warning_banner(
-                f"Atenção: {batch.failed} arquivo(s) falharam ({failed_names}). "
-                "Os demais foram convertidos normalmente."
-            )
-            if self._progress is not None:
-                self._progress.finish(
-                    f"Concluído com avisos: {batch.succeeded} convertido(s), {batch.failed} falha(s).",
-                    ok=True,
-                )
-        elif batch.total_rows == 0:
-            self._set_warning_banner(
-                "Nenhuma linha de tabela foi encontrada. Se o PDF tiver texto selecionável, "
-                "tente mudar 'Modo de leitura' para 'Tabela sem bordas'. PDFs escaneados requerem OCR."
-            )
-            if self._progress is not None:
-                self._progress.finish("Concluído, mas 0 linhas foram extraídas.", ok=True)
-        elif self._progress is not None:
-            self._progress.finish(
-                f"Concluído! {batch.succeeded} arquivo(s) convertido(s), {batch.total_rows} linha(s) extraída(s).",
-                ok=True,
-            )
+        self._show_completion_status(batch)
 
     def _on_error(self, err: FriendlyError) -> None:
         self._refresh_state()

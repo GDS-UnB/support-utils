@@ -157,7 +157,9 @@ class ApprovalView(BaseModuleView):
         out_row = ctk.CTkFrame(card, fg_color="transparent")
         out_row.pack(fill="x", padx=16, pady=(0, 12))
         ctk.CTkEntry(
-            out_row, textvariable=self._out_var, placeholder_text="Definido automaticamente ao escolher a base..."
+            out_row,
+            textvariable=self._out_var,
+            placeholder_text="Definido automaticamente ao escolher a base...",
         ).pack(side="left", fill="x", expand=True, padx=(0, 8))
         ctk.CTkButton(
             out_row,
@@ -223,9 +225,7 @@ class ApprovalView(BaseModuleView):
     def _build_pager(self) -> None:
         pager = ctk.CTkFrame(self.body_frame, fg_color="transparent")
         pager.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
-        self._page_lbl = ctk.CTkLabel(
-            pager, text="", font=FONTS["small"], text_color=PALETTE["text_muted"]
-        )
+        self._page_lbl = ctk.CTkLabel(pager, text="", font=FONTS["small"], text_color=PALETTE["text_muted"])
         self._page_lbl.pack(side="left")
         self._next_page_btn = ctk.CTkButton(
             pager,
@@ -284,7 +284,9 @@ class ApprovalView(BaseModuleView):
             self._load_reconc(reconc_path)
 
     def _pick_output_file(self) -> None:
-        default_name = Path(self._out_var.get()).name if self._out_var.get().strip() else "Base_CORRIGIDA.xlsx"
+        default_name = (
+            Path(self._out_var.get()).name if self._out_var.get().strip() else "Base_CORRIGIDA.xlsx"
+        )
         chosen = filedialog.asksaveasfilename(
             title="Salvar planilha corrigida",
             defaultextension=".xlsx",
@@ -390,7 +392,9 @@ class ApprovalView(BaseModuleView):
 
     def _render_native_row(self, real_idx: int, dec: Any) -> None:
         bg = _DECISION_ROW_COLORS.get(dec.decision, PALETTE["warning_bg"])
-        row = tk.Frame(self._list_frame, bg=bg, bd=0, highlightthickness=1, highlightbackground=PALETTE["border"])
+        row = tk.Frame(
+            self._list_frame, bg=bg, bd=0, highlightthickness=1, highlightbackground=PALETTE["border"]
+        )
         row.pack(fill="x", padx=10, pady=2)
 
         tier_tag = "ALTA" if dec.source_tier == "ALTA_CONFIANCA" else "REVISÃO"
@@ -510,9 +514,7 @@ class ApprovalView(BaseModuleView):
     def _navigate_detail(
         self, current_index: int, delta: int
     ) -> tuple[DecisionDetail, str, bool, bool] | None:
-        next_idx = self._presenter.next_index_in_order(
-            current_index, self._ordered_filtered_indices, delta
-        )
+        next_idx = self._presenter.next_index_in_order(current_index, self._ordered_filtered_indices, delta)
         if next_idx is None:
             return None
         detail = self._presenter.get_decision_detail(

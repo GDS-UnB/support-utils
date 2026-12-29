@@ -125,7 +125,11 @@ class GdsView(BaseModuleView):
             row=0, column=2, sticky="w", padx=(8, 0)
         )
         self._grade_cb = ctk.CTkComboBox(
-            opts1, variable=self._grade_col_var, values=[], state="readonly", command=lambda _v: self._refresh_ready()
+            opts1,
+            variable=self._grade_col_var,
+            values=[],
+            state="readonly",
+            command=lambda _v: self._refresh_ready(),
         )
         self._grade_cb.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(2, 0))
         self._freq_cb = ctk.CTkComboBox(opts1, variable=self._freq_col_var, values=[], state="readonly")
@@ -159,7 +163,9 @@ class GdsView(BaseModuleView):
         out_row = ctk.CTkFrame(card, fg_color="transparent")
         out_row.pack(fill="x", padx=16, pady=(0, 12))
         ctk.CTkEntry(
-            out_row, textvariable=self._out_var, placeholder_text="Definido automaticamente ao abrir a planilha..."
+            out_row,
+            textvariable=self._out_var,
+            placeholder_text="Definido automaticamente ao abrir a planilha...",
         ).pack(side="left", fill="x", expand=True, padx=(0, 8))
         ctk.CTkButton(
             out_row,

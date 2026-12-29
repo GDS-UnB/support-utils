@@ -296,9 +296,9 @@ class UnionView(BaseModuleView):
             row.pack(fill="x", padx=10, pady=2)
             status = f"ERRO: {tbl.error}" if tbl.error else f"{tbl.row_count} linha(s)"
             color = PALETTE["error_fg"] if tbl.error else PALETTE["text"]
-            ctk.CTkLabel(row, text=f"{key}  ({status})", font=FONTS["small"], text_color=color, anchor="w").pack(
-                side="left", fill="x", expand=True
-            )
+            ctk.CTkLabel(
+                row, text=f"{key}  ({status})", font=FONTS["small"], text_color=color, anchor="w"
+            ).pack(side="left", fill="x", expand=True)
             btn = ctk.CTkButton(
                 row,
                 text="✕",

@@ -74,9 +74,7 @@ class ReconcileView(BaseModuleView):
         )
         self.add_file_picker_row(card, "2. Base Candidata (onde buscar os dados)", self._candidate_var)
 
-        ref_row = self.add_file_picker_row(
-            card, "3. Lista Oficial anti-colisão (opcional)", self._ref_var
-        )
+        ref_row = self.add_file_picker_row(card, "3. Lista Oficial anti-colisão (opcional)", self._ref_var)
         clear_ref_btn = ctk.CTkButton(
             ref_row,
             text="Limpar",
