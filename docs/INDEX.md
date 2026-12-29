@@ -30,6 +30,7 @@ Bem-vindo ao portal tecnico do repositorio **`support-utils`** (Guardiões da Sa
 - [ADR-005: Migracao para Layout PEP 517 `src/support_utils/` e Lockfile Unificado](adr/ADR-005-layout-src-pacote-unico.md)
 - [ADR-006: Isolamento de Tarefas Pesadas em Processo Filho e Fila Segura no Hub](adr/ADR-006-isolamento-processos-fila-hub.md)
 - [ADR-007: Alinhamento Hibrido Multi-Sinal (`ColumnAligner`) no Unificador](adr/ADR-007-alinhamento-hibrido-schema-matching.md)
+- [ADR-008: Otimizacao de Renderizacao, DPI Multiplataforma e Lista Nativa no Hub](adr/ADR-008-otimizacao-renderizacao-dpi-hub.md)
 
 ## 5. Seguranca, Privacidade e Conformidade
 - [Politica de Seguranca e Privacidade (LGPD)](../SECURITY_AND_PRIVACY.md)

@@ -1,4 +1,4 @@
-"""Classe base para as views de modulos no Hub Grafico (elimina duplicacao de layout e erros)."""
+"""Classe base para as views de módulos no Hub Gráfico (chrome fixo fora do scroll e UX consistente)."""
 
 from __future__ import annotations
 
@@ -17,19 +17,27 @@ from support_utils.hub.presenters import FriendlyError, TaskEvent, TaskRunner
 from support_utils.hub.theme import FONTS, PALETTE, SPACING
 
 
-class BaseModuleView(ctk.CTkScrollableFrame):
-    """Fornece cabecalho, cards, seletores de arquivo/pasta, barra de acao e tratamento de erro."""
+class BaseModuleView(ctk.CTkFrame):
+    """Fornece cabeçalho fixo, corpo rolável, rodapé fixo, seletores e execução em segundo plano."""
 
     POLL_INTERVAL_MS = 50
 
-    def __init__(self, master: Any) -> None:
-        super().__init__(master, fg_color=PALETTE["bg"])
+    def __init__(
+        self,
+        master: Any,
+        *,
+        on_running_change: Callable[[bool], None] | None = None,
+    ) -> None:
+        super().__init__(master, fg_color=PALETTE["bg"], corner_radius=0)
         self._runner = TaskRunner()
+        self._on_running_change = on_running_change
         self._error_widget: ErrorCard | None = None
         self._last_output = ""
         self._error_slot: ctk.CTkFrame | None = None
+        self._footer_sep: ctk.CTkFrame | None = None
         self._run_btn: ctk.CTkButton | None = None
         self._open_btn: ctk.CTkButton | None = None
+        self._hint_lbl: ctk.CTkLabel | None = None
         self._progress: ProgressPanel | None = None
         self._status_lbl: ctk.CTkLabel | None = None
         self._poll_job: str | None = None
@@ -37,10 +45,35 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         self._on_task_error: Callable[[FriendlyError], None] | None = None
         self._on_task_cancelled: Callable[[str], None] | None = None
 
+        self.grid_rowconfigure(1, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        self._header_frame = ctk.CTkFrame(self, fg_color=PALETTE["bg"], corner_radius=0)
+        self._header_frame.grid(row=0, column=0, sticky="ew")
+
+        self._scroll_body = ctk.CTkScrollableFrame(self, fg_color=PALETTE["bg"], corner_radius=0)
+        self._scroll_body.grid(row=1, column=0, sticky="nsew")
+
+        self._footer_frame = ctk.CTkFrame(self, fg_color=PALETTE["bg"], corner_radius=0)
+        self._footer_frame.grid(row=2, column=0, sticky="ew")
+
+    @property
+    def body_frame(self) -> ctk.CTkScrollableFrame:
+        """Área central rolável onde os cards e tabelas da view devem ser adicionados."""
+        return self._scroll_body
+
+    @property
+    def is_task_running(self) -> bool:
+        return self._runner.is_running or self._poll_job is not None
+
+    def cleanup_runner(self) -> None:
+        self._cancel_poll()
+        self._runner.cleanup()
+
     def build_header(self, title: str, subtitle: str, help_title: str, help_text: str) -> None:
-        """Renderiza titulo, botao de ajuda e subtitulo no topo da view."""
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=SPACING["page_pad"], pady=(SPACING["page_pad"], 4))
+        """Renderiza título, botão de ajuda e subtítulo fixos no topo da view."""
+        header = ctk.CTkFrame(self._header_frame, fg_color="transparent")
+        header.pack(fill="x", padx=SPACING["page_pad"], pady=(18, 4))
         ctk.CTkLabel(header, text=title, font=FONTS["title"], text_color=PALETTE["text"]).pack(side="left")
         ctk.CTkButton(
             header,
@@ -53,17 +86,18 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         ).pack(side="right")
 
         ctk.CTkLabel(
-            self,
+            self._header_frame,
             text=subtitle,
             font=FONTS["subtitle"],
             text_color=PALETTE["text_muted"],
             anchor="w",
-        ).pack(fill="x", padx=SPACING["page_pad"], pady=(0, 14))
+        ).pack(fill="x", padx=SPACING["page_pad"], pady=(0, 10))
 
-    def create_card(self) -> ctk.CTkFrame:
-        """Cria um cartao padronizado com borda sutil."""
+    def create_card(self, parent: Any | None = None) -> ctk.CTkFrame:
+        """Cria um cartão padronizado com borda sutil no corpo rolável."""
+        target = self._scroll_body if parent is None else parent
         card = ctk.CTkFrame(
-            self,
+            target,
             fg_color=PALETTE["surface"],
             border_color=PALETTE["border"],
             border_width=1,
@@ -82,10 +116,12 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         button_text: str = "Escolher",
         placeholder: str = "",
         on_picked: Callable[[str], None] | None = None,
+        compact: bool = False,
     ) -> ctk.CTkFrame:
-        """Adiciona rotulo + campo de texto + botao para escolher arquivo."""
+        """Adiciona rótulo + campo de texto + botão para escolher arquivo."""
+        label_pad = (6, 2) if compact else (10, 4)
         ctk.CTkLabel(parent, text=label, font=FONTS["body_bold"], text_color=PALETTE["text"]).pack(
-            anchor="w", padx=16, pady=(10, 4)
+            anchor="w", padx=16, pady=label_pad
         )
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", padx=16)
@@ -120,7 +156,7 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         button_text: str = "Escolher pasta",
         placeholder: str = "",
     ) -> ctk.CTkFrame:
-        """Adiciona rotulo + campo de texto + botao para escolher pasta."""
+        """Adiciona rótulo + campo de texto + botão para escolher pasta."""
         ctk.CTkLabel(parent, text=label, font=FONTS["body_bold"], text_color=PALETTE["text"]).pack(
             anchor="w", padx=16, pady=(10, 4)
         )
@@ -147,16 +183,17 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         return row
 
     def build_error_slot(self) -> ctk.CTkFrame:
-        """Cria o espaco reservado para o ErrorCard amigavel."""
-        slot = ctk.CTkFrame(self, fg_color="transparent")
-        slot.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8))
+        """Cria o espaço reservado (oculto até haver erro) para o ErrorCard fixo no rodapé."""
+        if self._error_slot is not None:
+            return self._error_slot
+        slot = ctk.CTkFrame(self._footer_frame, fg_color="transparent", height=0)
         self._error_slot = slot
         return slot
 
     def build_progress_panel(self) -> ProgressPanel:
-        """Cria o painel padronizado de progresso com cancelamento."""
-        panel = ProgressPanel(self, on_cancel=self._runner.cancel)
-        panel.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 20))
+        """Cria o painel padronizado de progresso com cancelamento fixo no rodapé."""
+        panel = ProgressPanel(self._footer_frame, on_cancel=self._runner.cancel)
+        panel.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 12))
         self._progress = panel
         return panel
 
@@ -165,16 +202,24 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         *,
         run_text: str,
         on_run: Callable[[], None],
-        open_text: str = "Abrir pasta de saida",
+        open_text: str = "Abrir pasta de saída",
         run_width: int = 185,
         open_width: int = 165,
         run_initially_disabled: bool = True,
+        initial_hint: str = "",
         with_status_label: bool = False,
         with_progress: bool = True,
     ) -> ctk.CTkFrame:
-        """Cria barra padronizada de acoes, slot de erro e painel de progresso."""
-        action_row = ctk.CTkFrame(self, fg_color="transparent")
-        action_row.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 10 if with_progress else 20))
+        """Cria barra fixa de ações, dica de pré-requisito, slot de erro e painel de progresso."""
+        if self._error_slot is None:
+            self.build_error_slot()
+
+        sep = ctk.CTkFrame(self._footer_frame, height=1, fg_color=PALETTE["border"])
+        sep.pack(fill="x", padx=SPACING["page_pad"], pady=(4, 8))
+        self._footer_sep = sep
+
+        action_row = ctk.CTkFrame(self._footer_frame, fg_color="transparent")
+        action_row.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8 if with_progress else 12))
 
         self._run_btn = ctk.CTkButton(
             action_row,
@@ -198,27 +243,56 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         )
         self._open_btn.pack(side="right", padx=(0, 10))
 
+        left_info = ctk.CTkFrame(action_row, fg_color="transparent")
+        left_info.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
         if with_status_label:
             self._status_lbl = ctk.CTkLabel(
-                action_row, text="", font=FONTS["small"], text_color=PALETTE["success_fg"]
+                left_info,
+                text="",
+                font=FONTS["small"],
+                text_color=PALETTE["success_fg"],
+                anchor="w",
             )
-            self._status_lbl.pack(side="left")
+            self._status_lbl.pack(side="left", padx=(0, 10))
 
-        if self._error_slot is None:
-            self.build_error_slot()
+        self._hint_lbl = ctk.CTkLabel(
+            left_info,
+            text=initial_hint,
+            font=FONTS["small"],
+            text_color=PALETTE["text_muted"],
+            anchor="w",
+        )
+        self._hint_lbl.pack(side="left", fill="x", expand=True)
+
         if with_progress:
             self.build_progress_panel()
         return action_row
+
+    def set_action_ready(self, ready: bool, reason: str = "") -> None:
+        """Padroniza habilitação do botão principal com dica clara do que falta preencher."""
+        if self._run_btn is not None:
+            self._run_btn.configure(state="normal" if ready else "disabled")
+        if self._hint_lbl is not None:
+            self._hint_lbl.configure(text="" if ready else reason)
 
     def clear_error(self) -> None:
         if self._error_widget is not None:
             self._error_widget.destroy()
             self._error_widget = None
+        if self._error_slot is not None and self._error_slot.winfo_manager():
+            self._error_slot.pack_forget()
 
     def show_error(self, err: FriendlyError, on_retry: Callable[[], None] | None = None) -> None:
         self.clear_error()
         if self._error_slot is None:
+            self.build_error_slot()
+        if self._error_slot is None:
             return
+        if self._footer_sep is not None and self._footer_sep.winfo_manager() == "pack":
+            self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(6, 4), before=self._footer_sep)
+        else:
+            self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(6, 4))
         self._error_widget = ErrorCard(
             self._error_slot,
             err,
@@ -236,6 +310,10 @@ class BaseModuleView(ctk.CTkScrollableFrame):
             with contextlib.suppress(tk.TclError):
                 self.after_cancel(self._poll_job)
             self._poll_job = None
+
+    def _notify_running(self, running: bool) -> None:
+        if self._on_running_change is not None:
+            self._on_running_change(running)
 
     def run_background_task(
         self,
@@ -264,17 +342,19 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         else:
             raise ValueError("Informe process_worker ou thread_fn para run_background_task.")
 
+        self._notify_running(True)
         self._poll_job = self.after(self.POLL_INTERVAL_MS, self._poll_runner)
 
     def _handle_terminal_event(self, event: TaskEvent) -> None:
         self._cancel_poll()
         self._runner.cleanup()
+        self._notify_running(False)
         if event.kind == "done" and self._on_task_done is not None:
             self._on_task_done(event.payload)
         elif event.kind == "error" and self._on_task_error is not None:
             self._on_task_error(event.payload)
         elif event.kind == "cancelled":
-            msg = event.message or "Operacao cancelada pelo usuario."
+            msg = event.message or "Operação cancelada pelo usuário."
             if self._on_task_cancelled is not None:
                 self._on_task_cancelled(msg)
             elif self._progress is not None:
@@ -284,6 +364,7 @@ class BaseModuleView(ctk.CTkScrollableFrame):
         self._poll_job = None
         if not self.winfo_exists():
             self._runner.cleanup()
+            self._notify_running(False)
             return
 
         events = self._runner.poll_events()

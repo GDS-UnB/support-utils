@@ -35,26 +35,105 @@ class TaskEvent:
     message: str = ""
 
 
+DEFAULT_DPI: float = 96.0
+ZOOM_PRESETS: tuple[tuple[str, float], ...] = (
+    ("90%", 0.9),
+    ("100%", 1.0),
+    ("110%", 1.1),
+    ("125%", 1.25),
+)
+
+
+def parse_ui_scale_env(raw: str | None) -> float | None:
+    """Interpreta variável de ambiente SUPPORT_UTILS_SCALE com limite seguro [0.7, 2.0]."""
+    if raw is None:
+        return None
+    cleaned = raw.strip().replace(",", ".")
+    if not cleaned:
+        return None
+    try:
+        value = float(cleaned)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return max(0.7, min(2.0, value))
+
+
+def compute_effective_scale(monitor_dpi: float, user_zoom: float = 1.0) -> float:
+    """Calcula a escala efetiva combinando DPI do monitor e zoom do usuário em [0.7, 2.5]."""
+    dpi_ratio = monitor_dpi / DEFAULT_DPI if monitor_dpi > 0 else 1.0
+    zoom_factor = user_zoom if user_zoom > 0 else 1.0
+    return round(max(0.7, min(2.5, dpi_ratio * zoom_factor)), 3)
+
+
+def scaled_pixel_font_size(base_px: int, scale: float, *, minimum_px: int = 9) -> int:
+    """Converte tamanho base em px para inteiro negativo (pixels reais no Tcl/Tk)."""
+    safe_scale = max(0.5, scale)
+    return -max(minimum_px, round(abs(base_px) * safe_scale))
+
+
+def clamp_window_geometry(
+    width: int,
+    height: int,
+    work_width: int,
+    work_height: int,
+    *,
+    min_width: int = 880,
+    min_height: int = 560,
+) -> tuple[int, int]:
+    """Limita a janela restaurada à área útil do monitor sem cortar rodapé ou bordas."""
+    max_w = max(1, work_width - 24)
+    max_h = max(1, work_height - 48)
+    eff_min_w = min(min_width, max_w)
+    eff_min_h = min(min_height, max_h)
+    return max(eff_min_w, min(width, max_w)), max(eff_min_h, min(height, max_h))
+
+
+def parse_zoom_label(label: str) -> float:
+    """Converte rótulo de zoom ('90%', '100%', '110%', '125%' ou decimal) em fator numérico."""
+    cleaned = label.strip().replace(",", ".")
+    if not cleaned:
+        return 1.0
+    if cleaned.endswith("%"):
+        try:
+            pct = float(cleaned[:-1].strip())
+        except ValueError:
+            return 1.0
+        if pct <= 0:
+            return 1.0
+        return max(0.7, min(2.0, pct / 100.0))
+    parsed = parse_ui_scale_env(cleaned)
+    return 1.0 if parsed is None else parsed
+
+
+def nearest_zoom_label(zoom: float) -> str:
+    """Retorna o rótulo de ZOOM_PRESETS mais próximo do fator informado."""
+    safe_zoom = zoom if zoom > 0 else 1.0
+    best_label, _ = min(ZOOM_PRESETS, key=lambda item: abs(item[1] - safe_zoom))
+    return best_label
+
+
 def translate_exception(exc: Exception) -> FriendlyError:
-    """Converte excecoes tecnicas em orientacoes claras em portugues."""
+    """Converte exceções técnicas em orientações claras em português."""
     details = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     msg = str(exc).strip() or type(exc).__name__
 
     if isinstance(exc, PermissionError):
         return FriendlyError(
-            what_happened="Nao foi possivel salvar porque o arquivo esta aberto em outro programa.",
+            what_happened="Não foi possível salvar porque o arquivo está aberto em outro programa.",
             how_to_fix="Feche a planilha no Excel (ou outro editor) e clique em 'Tentar novamente'.",
             technical_details=details,
         )
     if isinstance(exc, FileNotFoundError):
         return FriendlyError(
-            what_happened=f"O arquivo ou pasta solicitado nao foi encontrado: {msg}",
-            how_to_fix="Confira se o arquivo nao foi movido ou renomeado e selecione-o novamente.",
+            what_happened=f"O arquivo ou pasta solicitado não foi encontrado: {msg}",
+            how_to_fix="Confira se o arquivo não foi movido ou renomeado e selecione-o novamente.",
             technical_details=details,
         )
     if isinstance(exc, KeyError):
         return FriendlyError(
-            what_happened=f"Uma coluna esperada nao foi encontrada na planilha: {msg}",
+            what_happened=f"Uma coluna esperada não foi encontrada na planilha: {msg}",
             how_to_fix="Verifique os nomes das colunas selecionadas ou escolha outra coluna na lista.",
             technical_details=details,
         )
@@ -66,13 +145,13 @@ def translate_exception(exc: Exception) -> FriendlyError:
         )
     if "password" in msg.lower() or "encrypt" in msg.lower():
         return FriendlyError(
-            what_happened="O arquivo esta protegido por senha.",
-            how_to_fix="Remova a senha do arquivo antes de processa-lo ou escolha outro arquivo.",
+            what_happened="O arquivo está protegido por senha.",
+            how_to_fix="Remova a senha do arquivo antes de processá-lo ou escolha outro arquivo.",
             technical_details=details,
         )
     return FriendlyError(
         what_happened=f"Ocorreu um problema inesperado: {msg}",
-        how_to_fix="Revise os arquivos selecionados. Se o erro persistir, clique em 'Copiar diagnostico tecnico' e envie para a equipe tecnica.",
+        how_to_fix="Revise os arquivos selecionados. Se o erro persistir, clique em 'Copiar diagnóstico técnico' e envie para a equipe técnica.",
         technical_details=details,
     )
 
@@ -113,9 +192,7 @@ class TaskRunner:
             self._process.join(timeout=1.0)
             if not self._terminal_emitted:
                 self._terminal_emitted = True
-                self._local_events.put(
-                    TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario.")
-                )
+            self._local_events.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
 
     def run_async(
         self,
@@ -156,12 +233,12 @@ class TaskRunner:
             try:
                 result = fn(_progress, cancel_ev)
                 if cancel_ev.is_set():
-                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                    event_q.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
                 else:
                     event_q.put(TaskEvent(kind="done", payload=result))
             except Exception as exc:
                 if cancel_ev.is_set():
-                    event_q.put(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                    event_q.put(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
                 else:
                     event_q.put(TaskEvent(kind="error", payload=translate_exception(exc)))
 
@@ -208,14 +285,14 @@ class TaskRunner:
             exit_code = self._process.exitcode
             self._terminal_emitted = True
             if self._cancel_event.is_set():
-                events.append(TaskEvent(kind="cancelled", message="Operacao cancelada pelo usuario."))
+                events.append(TaskEvent(kind="cancelled", message="Operação cancelada pelo usuário."))
             elif exit_code not in (0, None):
                 events.append(
                     TaskEvent(
                         kind="error",
                         payload=FriendlyError(
-                            what_happened=f"O processo em segundo plano foi encerrado inesperadamente (codigo {exit_code}).",
-                            how_to_fix="Tente novamente com arquivos menores ou clique em 'Copiar diagnostico tecnico'.",
+                            what_happened=f"O processo em segundo plano foi encerrado inesperadamente (código {exit_code}).",
+                            how_to_fix="Tente novamente com arquivos menores ou clique em 'Copiar diagnóstico técnico'.",
                         ),
                     )
                 )

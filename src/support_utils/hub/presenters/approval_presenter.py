@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any, Literal
 
 import pandas as pd
 
-from support_utils.core.text import clean_digits, normalize_col_label, normalize_name
+from support_utils.core.text import clean_digits, normalize_col_label, normalize_name, strip_accents
 from support_utils.reconciler import (
     ApplyResult,
     ApprovalDecision,
@@ -19,6 +20,8 @@ from support_utils.reconciler import (
     SourceTier,
     TabularReaderFactory,
 )
+
+DecisionFilterMode = Literal["revisao", "pendentes", "alta", "aprovados", "rejeitados", "todos"]
 
 _RESERVED_DETAIL_KEYS: frozenset[str] = frozenset(
     {
@@ -136,7 +139,7 @@ class ApprovalPresenter:
                 other_id = (other.target_key.strip(), other.target_name.strip().upper())
                 if other.decision == "APROVAR" and other_id == target_id:
                     return (
-                        f"Ja existe outro candidato aprovado para '{current.target_name}' "
+                        f"Já existe outro candidato aprovado para '{current.target_name}' "
                         f"({current.target_key}). Rejeite o anterior antes de aprovar este."
                     )
         self._history.append((index, current.decision))
@@ -303,6 +306,97 @@ class ApprovalPresenter:
             update_preview=preview,
             extra_fields=extra_fields,
         )
+
+    @staticmethod
+    def _matches_filter_mode(dec: ApprovalDecision, mode: DecisionFilterMode) -> bool:
+        if mode == "revisao":
+            return dec.source_tier == "REVISAO_MANUAL" or dec.decision == "PENDENTE"
+        if mode == "pendentes":
+            return dec.decision == "PENDENTE"
+        if mode == "alta":
+            return dec.source_tier == "ALTA_CONFIANCA"
+        if mode == "aprovados":
+            return dec.decision == "APROVAR"
+        if mode == "rejeitados":
+            return dec.decision == "REJEITAR"
+        return True
+
+    @staticmethod
+    def _matches_query(dec: ApprovalDecision, norm_query: str) -> bool:
+        if not norm_query:
+            return True
+        norm_row = {normalize_col_label(k): v for k, v in dec.candidate_row.items()}
+        haystack = " ".join(
+            [
+                dec.target_key,
+                dec.target_name,
+                dec.rule,
+                _clean_text(norm_row.get("email principal")),
+                _clean_text(norm_row.get("email candidata")),
+                _clean_text(norm_row.get("nome candidata")),
+                _clean_text(norm_row.get("identificador candidata")),
+            ]
+        )
+        return norm_query in strip_accents(haystack).lower()
+
+    def filter_decisions(
+        self,
+        *,
+        mode: DecisionFilterMode = "revisao",
+        query: str = "",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> tuple[list[tuple[int, ApprovalDecision]], int, int]:
+        """Filtra, ordena (revisao/pendentes primeiro) e pagina preservando indices reais."""
+        norm_query = strip_accents(query.strip()).lower()
+        filtered = [
+            (idx, dec)
+            for idx, dec in enumerate(self.decisions)
+            if self._matches_filter_mode(dec, mode) and self._matches_query(dec, norm_query)
+        ]
+        if mode in ("revisao", "todos"):
+            filtered.sort(
+                key=lambda item: (
+                    0 if item[1].decision == "PENDENTE" else 1,
+                    0 if item[1].source_tier == "REVISAO_MANUAL" else 1,
+                    item[0],
+                )
+            )
+        total_filtered = len(filtered)
+        safe_size = max(1, page_size)
+        total_pages = max(1, math.ceil(total_filtered / safe_size))
+        safe_page = max(1, min(total_pages, page))
+        start = (safe_page - 1) * safe_size
+        return filtered[start : start + safe_size], total_filtered, total_pages
+
+    @staticmethod
+    def next_index_in_order(
+        current_index: int,
+        ordered_indices: Sequence[int],
+        delta: int,
+    ) -> int | None:
+        """Retorna o proximo/anterior indice real dentro da ordem filtrada atual."""
+        if current_index not in ordered_indices:
+            return None
+        pos = ordered_indices.index(current_index) + delta
+        if 0 <= pos < len(ordered_indices):
+            return ordered_indices[pos]
+        return None
+
+    def validate_before_export(
+        self,
+        key_column: str,
+        target_column: str,
+        source_column: str,
+    ) -> str | None:
+        """Validação preventiva antes de gerar a planilha corrigida."""
+        if self.base_df.empty or self.base_path is None:
+            return "Carregue a tabela base para continuar."
+        if not self.decisions:
+            return "Carregue o relatório Excel da reconciliação."
+        if not key_column.strip() or not target_column.strip() or not source_column.strip():
+            return "Escolha a chave, a coluna da base e o valor de origem."
+        return None
 
     def apply_and_export(
         self,

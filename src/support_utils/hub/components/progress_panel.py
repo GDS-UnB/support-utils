@@ -83,7 +83,7 @@ class ProgressPanel(ctk.CTkFrame):
     def _handle_cancel(self) -> None:
         if self._on_cancel is not None:
             self._cancel_btn.configure(state="disabled")
-            self._status_lbl.configure(text="Cancelando operacao...", text_color=PALETTE["warning_fg"])
+            self._status_lbl.configure(text="Cancelando operação...", text_color=PALETTE["warning_fg"])
             self._on_cancel()
 
     def _toggle_log(self) -> None:

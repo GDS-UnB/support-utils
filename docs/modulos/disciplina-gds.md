@@ -9,4 +9,5 @@
   - `manter_0_10` *(padrão)*: mantém notas na escala `0–10` e exibe alerta automático na GUI se detectar valores `> 10`.
   - `converter_0_100_para_0_10`: divide notas por `10` com precisão `Decimal` antes de aplicar menções e arredondamentos.
   - `manter_0_100`: avalia fronteiras na escala `0–10` internamente e preserva a exibição final em `0–100`.
+- **UX na GUI (`GdsView`):** rótulos humanos de escala (`Notas de 0 a 10 (manter)`, `Converter de 0–100 para 0–10`, `Manter de 0 a 100 (apenas menções)`), auto-detecção de colunas (`detect_gds_columns`), botão rápido **"Converter para 0–10 agora"**, contador de alunos bloqueados por frequência `< 75%` e exclusão individual de arredondamento por duplo clique na prévia.
 - **CLI unificada:** `python -m support_utils gds --input <notas.csv> [--scale-mode converter_0_100_para_0_10] [--preview-only]`.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -10,6 +10,7 @@ from typing import Literal
 import pandas as pd
 
 from support_utils.core.io import TabularReaderFactory
+from support_utils.unifier.aligner import lexical_header_similarity
 from support_utils.workflows.disciplina_gds import (
     ClosingOptions,
     ClosingPreview,
@@ -19,9 +20,45 @@ from support_utils.workflows.disciplina_gds import (
     parse_decimal,
 )
 
+_COLUMN_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "grade": ("NotaFinal", "Nota Final", "Nota", "Media Final", "Media"),
+    "frequency": ("Frequencia (%)", "Frequencia", "Freq.", "Presenca"),
+    "mention": ("Mencao", "Mencao Final", "Conceito"),
+    "id": ("matricula", "mat.", "ra", "identificador"),
+    "name": ("nome", "nome completo", "aluno", "estudante"),
+}
+
+
+def detect_gds_columns(columns: Sequence[str], min_score: float = 0.65) -> dict[str, str]:
+    """Detecta automaticamente colunas de nota, frequência, menção, ID e nome."""
+    detected: dict[str, str] = {}
+    used: set[str] = set()
+    for field, targets in _COLUMN_CANDIDATES.items():
+        best_col = ""
+        best_score = 0.0
+        for col in columns:
+            if col in used:
+                continue
+            score = max((lexical_header_similarity(col, tgt) for tgt in targets), default=0.0)
+            if score > best_score:
+                best_score = score
+                best_col = col
+        if best_col and best_score >= min_score:
+            detected[field] = best_col
+            used.add(best_col)
+    return detected
+
+
+def count_blocked_by_frequency(preview: ClosingPreview, min_frequency: Decimal) -> int:
+    """Conta alunos com nota positiva bloqueados de arredondamento por frequência baixa."""
+    zero = Decimal("0")
+    return sum(
+        1 for ev in preview.evaluations if ev.frequency < min_frequency and ev.scaled_grade_0_10 > zero
+    )
+
 
 class GdsPresenter:
-    """Gerencia deteccao preventiva de escala 0-100, previa e exportacao do fechamento."""
+    """Gerencia detecção preventiva de escala 0–100, prévia e exportação do fechamento."""
 
     def __init__(self, facade: DisciplinaClosingFacade | None = None) -> None:
         self._reader = TabularReaderFactory.create_default()
@@ -33,6 +70,13 @@ class GdsPresenter:
         self.file_path = Path(path)
         self.df = self._reader.read(self.file_path)
         return [str(c) for c in self.df.columns]
+
+    def validate_before_export(self, grade_column: str) -> str | None:
+        if self.df.empty or self.file_path is None:
+            return "Selecione uma planilha de notas (.csv ou .xlsx) para continuar."
+        if not grade_column.strip():
+            return "Escolha a coluna de nota antes de gerar a planilha final."
+        return None
 
     def preview(
         self,

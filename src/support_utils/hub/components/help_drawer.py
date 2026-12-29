@@ -7,7 +7,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from support_utils.hub.theme import FONTS, PALETTE
+from support_utils.hub.theme import FONTS, PALETTE, NativeFontRegistry
 
 
 class Tooltip:
@@ -23,11 +23,8 @@ class Tooltip:
     def _show(self, _event: Any = None) -> None:
         if self._tip_win is not None or not self._text:
             return
-        x = self._widget.winfo_rootx() + 18
-        y = self._widget.winfo_rooty() + self._widget.winfo_height() + 4
         win = tk.Toplevel(self._widget)
         win.wm_overrideredirect(True)
-        win.wm_geometry(f"+{x}+{y}")
         label = tk.Label(
             win,
             text=self._text,
@@ -36,11 +33,30 @@ class Tooltip:
             relief="flat",
             padx=8,
             pady=4,
-            font=("Segoe UI", 9),
-            wraplength=280,
+            font=NativeFontRegistry.font("tooltip"),
+            wraplength=round(280 * NativeFontRegistry.current_scale()),
             justify="left",
         )
         label.pack()
+        win.update_idletasks()
+
+        tip_w = win.winfo_reqwidth()
+        tip_h = win.winfo_reqheight()
+        screen_w = self._widget.winfo_screenwidth()
+        screen_h = self._widget.winfo_screenheight()
+
+        wx = self._widget.winfo_rootx()
+        wy = self._widget.winfo_rooty()
+        wh = self._widget.winfo_height()
+
+        x = wx + 18
+        y = wy + wh + 4
+        if x + tip_w > screen_w - 8:
+            x = max(8, screen_w - tip_w - 8)
+        if y + tip_h > screen_h - 8:
+            y = max(8, wy - tip_h - 4)
+
+        win.wm_geometry(f"+{x}+{y}")
         self._tip_win = win
 
     def _hide(self, _event: Any = None) -> None:
