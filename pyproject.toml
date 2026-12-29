@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "support-utils-gds"
-version = "0.2.0"
+version = "1.0.0"
 description = "Utilitarios de suporte com Hub Grafico para a equipe do Guardioes da Saude (UnB)."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -38,6 +38,11 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-q"
+markers = [
+    "integration: testes de integracao entre modulos, CLI em subprocesso e presets JSON",
+    "e2e: testes ponta a ponta da jornada completa com arquivos reais em disco",
+    "gui: smoke tests estruturais do Hub Grafico Tkinter/CustomTkinter",
+]
 
 [tool.coverage.run]
 source = ["src/support_utils", "scripts"]
