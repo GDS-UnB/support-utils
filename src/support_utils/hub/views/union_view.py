@@ -174,8 +174,7 @@ class UnionView(BaseModuleView):
         )
         self._expand_btn.pack(side="right")
 
-        self._pager_bar = ctk.CTkFrame(step2, fg_color="transparent")
-        self._pager_bar.pack(fill="x", padx=16, pady=(0, 4))
+        self._pager_bar = ctk.CTkFrame(step2, fg_color="transparent", height=0)
 
         self._grid_container = ctk.CTkFrame(step2, fg_color="transparent")
         self._grid_container.pack(fill="x", padx=16, pady=(0, 10))
@@ -418,8 +417,13 @@ class UnionView(BaseModuleView):
             child.destroy()
         ok_tables = [t for t in self._presenter.state.tables if not t.error]
         if ok_count <= self.INLINE_PAGE_SIZE:
+            if self._pager_bar.winfo_manager():
+                self._pager_bar.pack_forget()
             self._page_offset = 0
             return ok_tables
+
+        if not self._pager_bar.winfo_manager():
+            self._pager_bar.pack(fill="x", padx=16, pady=(0, 4), before=self._grid_container)
 
         max_offset = max(0, ok_count - self.INLINE_PAGE_SIZE)
         self._page_offset = max(0, min(max_offset, self._page_offset))

@@ -83,6 +83,13 @@ class ApprovalView(BaseModuleView):
         self._build_toolbar()
         self._build_filter_bar()
         self._list_frame = self.create_card()
+        ctk.CTkLabel(
+            self._list_frame,
+            text="Carregue a Tabela Base e o Relatório acima para revisar as decisões.",
+            font=FONTS["small"],
+            text_color=PALETTE["text_muted"],
+            anchor="w",
+        ).pack(anchor="w", padx=16, pady=12)
         self._build_pager()
         self._build_actions()
         self._refresh_ready_state()

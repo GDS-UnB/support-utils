@@ -34,6 +34,7 @@ class BaseModuleView(ctk.CTkFrame):
         self._error_widget: ErrorCard | None = None
         self._last_output = ""
         self._error_slot: ctk.CTkFrame | None = None
+        self._footer_sep: ctk.CTkFrame | None = None
         self._run_btn: ctk.CTkButton | None = None
         self._open_btn: ctk.CTkButton | None = None
         self._hint_lbl: ctk.CTkLabel | None = None
@@ -182,11 +183,10 @@ class BaseModuleView(ctk.CTkFrame):
         return row
 
     def build_error_slot(self) -> ctk.CTkFrame:
-        """Cria o espaço reservado para o ErrorCard amigável fixo no rodapé."""
+        """Cria o espaço reservado (oculto até haver erro) para o ErrorCard fixo no rodapé."""
         if self._error_slot is not None:
             return self._error_slot
-        slot = ctk.CTkFrame(self._footer_frame, fg_color="transparent")
-        slot.pack(fill="x", padx=SPACING["page_pad"], pady=(4, 6))
+        slot = ctk.CTkFrame(self._footer_frame, fg_color="transparent", height=0)
         self._error_slot = slot
         return slot
 
@@ -215,7 +215,8 @@ class BaseModuleView(ctk.CTkFrame):
             self.build_error_slot()
 
         sep = ctk.CTkFrame(self._footer_frame, height=1, fg_color=PALETTE["border"])
-        sep.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8))
+        sep.pack(fill="x", padx=SPACING["page_pad"], pady=(4, 8))
+        self._footer_sep = sep
 
         action_row = ctk.CTkFrame(self._footer_frame, fg_color="transparent")
         action_row.pack(fill="x", padx=SPACING["page_pad"], pady=(0, 8 if with_progress else 12))
@@ -279,6 +280,8 @@ class BaseModuleView(ctk.CTkFrame):
         if self._error_widget is not None:
             self._error_widget.destroy()
             self._error_widget = None
+        if self._error_slot is not None and self._error_slot.winfo_manager():
+            self._error_slot.pack_forget()
 
     def show_error(self, err: FriendlyError, on_retry: Callable[[], None] | None = None) -> None:
         self.clear_error()
@@ -286,6 +289,10 @@ class BaseModuleView(ctk.CTkFrame):
             self.build_error_slot()
         if self._error_slot is None:
             return
+        if self._footer_sep is not None and self._footer_sep.winfo_manager() == "pack":
+            self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(6, 4), before=self._footer_sep)
+        else:
+            self._error_slot.pack(fill="x", padx=SPACING["page_pad"], pady=(6, 4))
         self._error_widget = ErrorCard(
             self._error_slot,
             err,
