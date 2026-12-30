@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Central de Suporte GDS
+Comment=Ferramentas de suporte do Guardiões da Saúde (UnB)
+Exec=./CentralSuporteGDS
+Terminal=false
+Categories=Office;Utility;
