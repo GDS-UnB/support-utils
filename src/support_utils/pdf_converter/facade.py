@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from support_utils.core.config import load_json_config, resolve_path
-from support_utils.core.os_utils import configure_logging, open_path_cross_platform
+from support_utils.core.os_utils import configure_logging, get_app_root, open_path_cross_platform
 from support_utils.pdf_converter import (
     BatchConversionResult,
     ConversionOptions,
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg: dict[str, Any] = {}
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = get_app_root()
     base_dirs = [Path.cwd(), repo_root]
     if args.config:
         cfg_path = Path(args.config).resolve()

@@ -24,6 +24,24 @@ def configure_logging(verbose: bool = False) -> None:
         root.setLevel(level)
 
 
+def get_app_root(anchor: Path | None = None) -> Path:
+    """Retorna a raiz do projeto em modo dev ou a pasta de recursos em build congelado (PyInstaller)."""
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        meipass_raw = getattr(sys, "_MEIPASS", None)
+        if meipass_raw:
+            meipass = Path(meipass_raw)
+            if (meipass / "configs").exists():
+                return meipass
+            if (exe_dir / "configs").exists():
+                return exe_dir
+            return meipass
+        return exe_dir
+
+    ref = Path(anchor).resolve() if anchor is not None else Path(__file__).resolve()
+    return ref.parents[3]
+
+
 def open_path_cross_platform(path: Path) -> bool:
     """Abre um arquivo ou pasta no aplicativo padrao do sistema operacional.
 

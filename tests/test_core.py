@@ -249,3 +249,40 @@ def test_os_utils_logging_and_open_cross_platform(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(os, "startfile", _boom, raising=False)
     assert open_path_cross_platform(f) is False
+
+
+def test_get_app_root_dev_and_frozen_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from support_utils.core import os_utils
+    from support_utils.core.os_utils import get_app_root
+
+    # Dev mode
+    dev_root = get_app_root()
+    assert (dev_root / "configs").is_dir()
+
+    # Frozen mode with configs inside _MEIPASS
+    meipass_dir = tmp_path / "meipass"
+    (meipass_dir / "configs").mkdir(parents=True)
+    exe_dir = tmp_path / "app"
+    exe_dir.mkdir()
+    fake_exe = exe_dir / "CentralSuporteGDS.exe"
+    fake_exe.write_bytes(b"")
+
+    monkeypatch.setattr(os_utils.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(os_utils.sys, "_MEIPASS", str(meipass_dir), raising=False)
+    monkeypatch.setattr(os_utils.sys, "executable", str(fake_exe))
+    assert get_app_root() == meipass_dir
+
+    # Frozen mode fallback when configs sits beside executable
+    empty_meipass = tmp_path / "empty_mei"
+    empty_meipass.mkdir()
+    (exe_dir / "configs").mkdir()
+    monkeypatch.setattr(os_utils.sys, "_MEIPASS", str(empty_meipass), raising=False)
+    assert get_app_root() == exe_dir
+
+    # Frozen mode fallback to _MEIPASS when neither has configs
+    (exe_dir / "configs").rmdir()
+    assert get_app_root() == empty_meipass
+
+    # Frozen mode without _MEIPASS
+    monkeypatch.delattr(os_utils.sys, "_MEIPASS", raising=False)
+    assert get_app_root() == exe_dir
