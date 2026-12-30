@@ -23,8 +23,21 @@ O workflow `.github/workflows/ci.yml` executa automaticamente em cada `push` ou 
    - Autentica automaticamente via **OIDC (Secretless Analysis)** usando `SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0` e `permissions: { contents: read, id-token: write }` — **sem precisar criar `SONAR_TOKEN` nem secrets no GitHub**.
    - Importa `coverage.xml` produzido pelo `pytest-cov`.
    - Indexacao limpa via `sonar-project.properties`: `sonar.sources=src,scripts`, `sonar.tests=tests`, excluindo da metrica de cobertura apenas adaptadores desktop/OS (`hub/views/`, `hub/components/`, `hub/app.py`, `hub/dpi.py`, `hub/theme.py`, `hub/bootstrap_splash.py`, `**/__main__.py`).
-5. **Release automatica (`.github/workflows/release.yml`):**
-   - Disparada por tags semanticas (`v*.*.*`), valida lockfile, anti-PII e testes headless, empacota o codigo limpo com `git archive` (`.zip` + `.sha256`) e publica a GitHub Release usando as notas de [`CHANGELOG.md`](../CHANGELOG.md).
+5. **Release automatica multi-SO (`.github/workflows/release.yml`):**
+   - Disparada por tags semanticas (`v*.*.*`) ou `workflow_dispatch` (com checkout exato da tag em todos os jobs):
+     - `validate` (`ubuntu-latest`): lockfile, `sync_deps.py --check`, anti-PII e `pytest -m "not gui"`.
+     - `build-windows` (`windows-latest`): compila `--onedir` com `--extra build` (**sem `--extra dev`**), valida `CentralSuporteGDS.exe --self-check`, gera `portable.zip` e instalador **Inno Setup** (`setup.exe`, `PrivilegesRequired=lowest`).
+     - `build-linux` (`ubuntu-latest`): compila `--onedir` sem dev, valida `--self-check` sob `xvfb-run -a` e empacota `.tar.gz` com lançador `.desktop`.
+     - `publish` (`ubuntu-latest`, único job com `contents: write`, `id-token: write` e `attestations: write`): anexa binários + `source.zip`, gera `SHA256SUMS.txt` unificado, emite **GitHub Artifact Attestation (SLSA/Sigstore)** e publica/atualiza a Release de forma idempotente com as notas de [`CHANGELOG.md`](../CHANGELOG.md).
+6. **Build Smoke em PRs (`.github/workflows/build-smoke.yml`):**
+   - Roda `build-windows` e `build-linux` (+ `--self-check`) automaticamente **apenas** quando o PR altera `packaging/**`, `pyproject.toml`, `uv.lock`, `src/support_utils/core/os_utils.py` ou os workflows de release, mantendo os demais PRs rápidos.
+
+Para testar o empacotamento localmente:
+```bash
+uv run --extra build pyinstaller --clean --noconfirm packaging/support_utils.spec
+# Windows: .\dist\CentralSuporteGDS\CentralSuporteGDS.exe --self-check
+# Linux:   ./dist/CentralSuporteGDS/CentralSuporteGDS --self-check
+```
 
 ---
 
