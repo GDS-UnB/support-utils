@@ -8,6 +8,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/support_utils/core/os_utils.py"
+      - "src/support_utils/frozen.py"
       - ".github/workflows/release.yml"
       - ".github/workflows/build-smoke.yml"
   workflow_dispatch:

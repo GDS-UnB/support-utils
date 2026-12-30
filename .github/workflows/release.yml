@@ -118,7 +118,7 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and $env:INPUT_TAG) { $env:INPUT_TAG } else { "${{ github.ref_name }}" }
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
           $ver = $tag.TrimStart("v")
           New-Item -ItemType Directory -Force -Path "dist_installers" | Out-Null
 
