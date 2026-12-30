@@ -28,6 +28,7 @@ datas: list[tuple[str, str]] = [
 ]
 binaries: list[tuple[str, str]] = []
 hiddenimports: list[str] = [
+    "support_utils.frozen",
     "support_utils.hub.presenters.workers",
     "openpyxl.cell._writer",
     "pdfminer.high_level",

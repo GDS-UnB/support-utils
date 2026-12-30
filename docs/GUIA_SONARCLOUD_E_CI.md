@@ -22,7 +22,7 @@ O workflow `.github/workflows/ci.yml` executa automaticamente em cada `push` ou 
 4. **`sonarcloud`:**
    - Autentica automaticamente via **OIDC (Secretless Analysis)** usando `SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0` e `permissions: { contents: read, id-token: write }` — **sem precisar criar `SONAR_TOKEN` nem secrets no GitHub**.
    - Importa `coverage.xml` produzido pelo `pytest-cov`.
-   - Indexacao limpa via `sonar-project.properties`: `sonar.sources=src,scripts`, `sonar.tests=tests`, excluindo da metrica de cobertura apenas adaptadores desktop/OS (`hub/views/`, `hub/components/`, `hub/app.py`, `hub/dpi.py`, `hub/theme.py`, `hub/bootstrap_splash.py`, `**/__main__.py`).
+   - Indexacao limpa via `sonar-project.properties`: `sonar.sources=src,scripts`, `sonar.tests=tests`, excluindo da metrica de cobertura apenas adaptadores desktop/OS (`hub/views/`, `hub/components/`, `hub/app.py`, `hub/dpi.py`, `hub/theme.py`, `hub/bootstrap_splash.py`, `packaging/entrypoint.py`, `**/__main__.py`).
 5. **Release automatica multi-SO (`.github/workflows/release.yml`):**
    - Disparada por tags semanticas (`v*.*.*`) ou `workflow_dispatch` (com checkout exato da tag em todos os jobs):
      - `validate` (`ubuntu-latest`): lockfile, `sync_deps.py --check`, anti-PII e `pytest -m "not gui"`.
