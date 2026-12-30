@@ -8,8 +8,11 @@ Como executar:
 1. Extraia o arquivo .tar.gz em uma pasta fixa (ex.: ~/Aplicativos/CentralSuporteGDS).
 2. Abra o terminal dentro da pasta extraída e execute:
 
-   chmod +x CentralSuporteGDS
+   chmod +x CentralSuporteGDS instalar_atalho.sh
    ./CentralSuporteGDS
+
+Opcional — criar atalho no menu de aplicativos com caminho absoluto:
+   ./instalar_atalho.sh
 
 Observações:
 - Em distribuições Linux mínimas, se faltar a biblioteca gráfica X11/Tk, instale:

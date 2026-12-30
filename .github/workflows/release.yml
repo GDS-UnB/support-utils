@@ -36,6 +36,38 @@ jobs:
       - name: Instalar dependencias travadas (uv.lock)
         run: uv sync --locked --extra dev --no-build
 
+      - name: Validar correspondencia da tag com pyproject.toml e __version__
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          fi
+          RELEASE_TAG="${TAG}" uv run --no-sync python - <<'PY'
+          import os, pathlib, re, sys
+          import support_utils
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          tag_ver = tag.removeprefix("v")
+          pyproject_text = pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+          match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
+          if not match:
+              print("ERRO: campo version nao encontrado em pyproject.toml.", file=sys.stderr)
+              raise SystemExit(1)
+          pyproject_ver = match.group(1)
+          pkg_ver = support_utils.__version__
+          if tag_ver != pyproject_ver or tag_ver != pkg_ver:
+              print(
+                  f"ERRO: divergencia de versao! tag='{tag}' ({tag_ver}), "
+                  f"pyproject.toml='{pyproject_ver}', support_utils.__version__='{pkg_ver}'.",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print(f"OK: tag '{tag}' coincide com pyproject.toml e support_utils.__version__ ({pkg_ver}).")
+          PY
+
       - name: Verificar sincronismo do lockfile e requirements.txt
         run: |
           uv lock --check
@@ -156,8 +188,8 @@ jobs:
             TAG="${INPUT_TAG}"
           fi
           mkdir -p dist_installers
-          cp packaging/linux/central-suporte-gds.desktop packaging/linux/README_LINUX.txt dist/CentralSuporteGDS/
-          chmod +x dist/CentralSuporteGDS/CentralSuporteGDS dist/CentralSuporteGDS/central-suporte-gds.desktop
+          cp packaging/linux/instalar_atalho.sh packaging/linux/README_LINUX.txt dist/CentralSuporteGDS/
+          chmod +x dist/CentralSuporteGDS/CentralSuporteGDS dist/CentralSuporteGDS/instalar_atalho.sh
           tar -czf "dist_installers/support-utils-${TAG}-linux-x86_64.tar.gz" -C dist CentralSuporteGDS
           ls -lh dist_installers/
 

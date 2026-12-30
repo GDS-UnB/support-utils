@@ -14,7 +14,7 @@ Adiciona distribuição de **executáveis standalone** para Windows e Linux (sem
   - `packaging/entrypoint.py` com `multiprocessing.freeze_support()`, proteção de `stdout`/`stderr` para modo `--windowed` e flag `--self-check` (valida pacotes, temas do CustomTkinter, DLL nativa do `pdfium`, `configs/` e worker `spawn` real).
   - `packaging/support_utils.spec` reproduzível com `upx=False`, exclusão explícita de módulos de dev/testes e metadados `VSVersionInfo` no Windows.
   - `packaging/windows/installer.iss` (Inno Setup 6, `PrivilegesRequired=lowest`, PT-BR, instala em `%LocalAppData%\Programs` sem pedir admin, menu iniciar, atalho opcional e desinstalador).
-  - `packaging/linux/central-suporte-gds.desktop` e `README_LINUX.txt` para o pacote `.tar.gz`.
+  - `packaging/linux/instalar_atalho.sh` e `README_LINUX.txt` para o pacote `.tar.gz` (gera atalho `.desktop` com caminho absoluto).
 - **Automação multi-SO no GitHub Actions:**
   - `.github/workflows/release.yml` ampliado com `build-windows` (`setup.exe` + `portable.zip`), `build-linux` (`.tar.gz`), `SHA256SUMS.txt` unificado e atestação SLSA (`actions/attest-build-provenance`).
   - `.github/workflows/build-smoke.yml` validando builds Windows e Linux + `--self-check` automaticamente em PRs que alterem empacotamento/dependências.

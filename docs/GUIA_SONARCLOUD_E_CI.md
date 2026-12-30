@@ -27,7 +27,7 @@ O workflow `.github/workflows/ci.yml` executa automaticamente em cada `push` ou 
    - Disparada por tags semanticas (`v*.*.*`) ou `workflow_dispatch` (com checkout exato da tag em todos os jobs):
      - `validate` (`ubuntu-latest`): lockfile, `sync_deps.py --check`, anti-PII e `pytest -m "not gui"`.
      - `build-windows` (`windows-latest`): compila `--onedir` com `--extra build` (**sem `--extra dev`**), valida `CentralSuporteGDS.exe --self-check`, gera `portable.zip` e instalador **Inno Setup** (`setup.exe`, `PrivilegesRequired=lowest`).
-     - `build-linux` (`ubuntu-latest`): compila `--onedir` sem dev, valida `--self-check` sob `xvfb-run -a` e empacota `.tar.gz` com lançador `.desktop`.
+     - `build-linux` (`ubuntu-latest`): compila `--onedir` sem dev, valida `--self-check` sob `xvfb-run -a` e empacota `.tar.gz` com o script `instalar_atalho.sh` (que gera o `.desktop` com caminho absoluto).
      - `publish` (`ubuntu-latest`, único job com `contents: write`, `id-token: write` e `attestations: write`): anexa binários + `source.zip`, gera `SHA256SUMS.txt` unificado, emite **GitHub Artifact Attestation (SLSA/Sigstore)** e publica/atualiza a Release de forma idempotente com as notas de [`CHANGELOG.md`](../CHANGELOG.md).
 6. **Build Smoke em PRs (`.github/workflows/build-smoke.yml`):**
    - Roda `build-windows` e `build-linux` (+ `--self-check`) automaticamente **apenas** quando o PR altera `packaging/**`, `pyproject.toml`, `uv.lock`, `src/support_utils/core/os_utils.py` ou os workflows de release, mantendo os demais PRs rápidos.
