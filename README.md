@@ -24,7 +24,28 @@ Repositório de ferramentas práticas da equipe do **Guardiões da Saúde (UnB)*
 
 ## 🚀 Como começar (passo a passo)
 
-### 1. Pré-requisito: Python 3.10 ou superior
+### Opção 1 — Instalador ou Portátil Windows *(Recomendada — sem instalar Python nem internet)*
+Ideal para computadores Windows onde você só quer baixar e abrir:
+1. Acesse a página de [**Releases (versão mais recente)**](https://github.com/GDS-UnB/support-utils/releases/latest).
+2. Baixe **um** dos arquivos Windows:
+   - **`support-utils-vX.Y.Z-windows-x64-setup.exe`** *(instalador)*: instala em `%LocalAppData%` (**sem pedir senha de administrador**), cria atalho no Menu Iniciar (e opcionalmente na Área de Trabalho) e inclui desinstalador padrão.
+   - **`support-utils-vX.Y.Z-windows-x64-portable.zip`** *(portátil)*: extraia a pasta e dê duplo clique em `CentralSuporteGDS.exe`.
+3. *Se o Windows Defender SmartScreen exibir aviso azul por ser um aplicativo universitário sem assinatura comercial, clique em **Mais informações → Executar assim mesmo**.*
+   *(Opcional: confira a integridade do download usando `SHA256SUMS.txt` ou `gh attestation verify` — veja [`SECURITY_AND_PRIVACY.md`](SECURITY_AND_PRIVACY.md).)*
+
+### Opção 2 — Pacote pronto para Linux *(sem instalar Python)*
+1. Na página de [**Releases**](https://github.com/GDS-UnB/support-utils/releases/latest), baixe **`support-utils-vX.Y.Z-linux-x86_64.tar.gz`**.
+2. Extraia e execute:
+   ```bash
+   tar -xzf support-utils-v*-linux-x86_64.tar.gz
+   cd CentralSuporteGDS
+   chmod +x CentralSuporteGDS
+   ./CentralSuporteGDS
+   ```
+
+### Opção 3 — Código-fonte multiplataforma *(macOS, desenvolvedores ou download leve ~500 KB)*
+
+#### 3.1 Pré-requisito: Python 3.10 ou superior
 Verifique se o Python está instalado (`python --version` ou `py -3 --version`). Caso ainda não tenha:
 - Baixe a versão mais recente em [python.org/downloads](https://www.python.org/downloads/).
 - **Windows:** na primeira tela do instalador, marque **obrigatoriamente** a caixa **`Add python.exe to PATH`**.
@@ -33,32 +54,24 @@ Verifique se o Python está instalado (`python --version` ou `py -3 --version`).
   sudo apt install python3-tk
   ```
 
-### 2. Baixar o projeto
-
-Escolha **uma** das opções abaixo:
-
-- **Opção A — Download direto em `.zip` (mais rápido, sem Git):**
-  1. Clique no botão verde **`<> Code` → `Download ZIP`** no topo desta página (ou use o [download direto da versão atual](https://github.com/GDS-UnB/support-utils/archive/refs/heads/main.zip)).
-  2. **Extraia (descompacte) toda a pasta** para um local fixo no computador (ex.: `Documentos/support-utils`).
-     > ⚠️ **Não** execute o arquivo de dentro da pasta compactada `.zip` sem extrair antes.
-
-- **Opção B — Clonar com Git (desenvolvedores / atualizações fáceis):**
+#### 3.2 Baixar o projeto
+- **Download direto em `.zip` (sem Git):** baixe `support-utils-vX.Y.Z-source.zip` em [**Releases**](https://github.com/GDS-UnB/support-utils/releases/latest) (ou clique em **`<> Code` → `Download ZIP`**) e **extraia toda a pasta** para um local fixo (ex.: `Documentos/support-utils`).
+  > ⚠️ **Não** execute o arquivo de dentro da pasta compactada `.zip` sem extrair antes.
+- **Clonar com Git (desenvolvedores / atualizações fáceis):**
   ```bash
   git clone https://github.com/GDS-UnB/support-utils.git
   cd support-utils
   ```
 
-### 3. Abrir a Central de Ferramentas
-
+#### 3.3 Abrir a Central de Ferramentas
 - **Windows:** dê um duplo clique em **`executar_suporte.bat`**.
-  - *Se o Windows Defender SmartScreen exibir aviso por ser arquivo baixado da internet, clique em **Mais informações → Executar assim mesmo**.*
 - **Linux / macOS:** na primeira vez, libere a permissão de execução e rode:
   ```bash
   chmod +x executar_suporte.sh
   ./executar_suporte.sh
   ```
 
-> **O que acontece na 1ª execução?**
+> **O que acontece na 1ª execução (Opção 3)?**
 > Uma janela gráfica cria automaticamente o ambiente isolado `.venv/`, baixa as dependências testadas de [`requirements.txt`](requirements.txt) (internet necessária **apenas na 1ª vez** ou após atualizações) e registra o pacote. Nas próximas execuções, a Central abre **offline em menos de 1 segundo**.
 >
 > **Dica visual (Zoom e múltiplos monitores):** no Windows, a Central ajusta a nitidez automaticamente ao alternar entre monitores (*Per-Monitor DPI v2*). Em qualquer sistema (Windows, Linux ou macOS), você também pode usar o seletor **Zoom (`90%`–`125%`)** no canto inferior direito da barra de status.
@@ -130,6 +143,7 @@ support-utils/
 │   ├── workflows/disciplina_gds/   # Regras isoladas da disciplina GDS (UnB)
 │   └── hub/                        # Hub Gráfico (MVP + CustomTkinter + Splash)
 ├── configs/                        # Presets e exemplos JSON centralizados
+├── packaging/                      # PyInstaller spec, entrypoint e instalador Inno Setup
 ├── tests/                          # Suíte completa de testes automatizados (isolada de src/)
 ├── scripts/                        # Verificações de CI (check_pii, check_audit, sync_deps)
 └── docs/                           # Portal técnico (Diátaxis / Arch Wiki + ADRs)
@@ -146,7 +160,7 @@ support-utils/
 | [**Como Evoluir e Trocar Bibliotecas**](docs/EVOLUCAO.md) | Receitas práticas para substituir `pdfplumber`, `RapidFuzz`, validadores ou adicionar abas ao Hub. |
 | [**Resolução de Problemas**](docs/TROUBLESHOOTING.md) | Sintoma → Causa provável → Diagnóstico → Solução. |
 | [**Guia de Contribuição (`CONTRIBUTING.md`)**](CONTRIBUTING.md) | Setup com `uv`, sincronização de dependências, commits incrementais e PRs. |
-| [**Histórico de Versões (`CHANGELOG.md`)**](CHANGELOG.md) | Notas da versão atual (`v1.0.0`) e mudanças anteriores. |
+| [**Histórico de Versões (`CHANGELOG.md`)**](CHANGELOG.md) | Notas da versão atual (`v1.1.0`) e mudanças anteriores. |
 | [**Segurança e LGPD (`SECURITY_AND_PRIVACY.md`)**](SECURITY_AND_PRIVACY.md) | Política anti-PII, cadeia de suprimentos no CI e resposta a incidentes. |
 | [**CI e SonarCloud**](docs/GUIA_SONARCLOUD_E_CI.md) | Como funciona o pipeline GitHub Actions e o Quality Gate com OIDC Secretless. |
 

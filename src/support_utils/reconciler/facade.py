@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 
-from support_utils.core.os_utils import open_path_cross_platform
+from support_utils.core.os_utils import get_app_root, open_path_cross_platform
 from support_utils.reconciler import (
     COLUMN_ALIASES,
     DEFAULT_CONFIG,
@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.aplicar_revisao:
         return _run_apply_review(args)
 
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = get_app_root()
     default_cfg_path = repo_root / "configs" / "reconciler" / "default.json"
     cfg_path = Path(args.config).resolve() if args.config else default_cfg_path
     base_dirs = [cfg_path.parent, repo_root, Path.cwd()]

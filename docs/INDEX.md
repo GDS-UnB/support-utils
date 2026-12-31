@@ -32,6 +32,7 @@ Bem-vindo ao portal tecnico do repositorio **`support-utils`** (Guardiões da Sa
 - [ADR-006: Isolamento de Tarefas Pesadas em Processo Filho e Fila Segura no Hub](adr/ADR-006-isolamento-processos-fila-hub.md)
 - [ADR-007: Alinhamento Hibrido Multi-Sinal (`ColumnAligner`) no Unificador](adr/ADR-007-alinhamento-hibrido-schema-matching.md)
 - [ADR-008: Otimizacao de Renderizacao, DPI Multiplataforma e Lista Nativa no Hub](adr/ADR-008-otimizacao-renderizacao-dpi-hub.md)
+- [ADR-009: Distribuicao de Executaveis Standalone (PyInstaller --onedir + Inno Setup)](adr/ADR-009-distribuicao-executaveis-pyinstaller-inno-setup.md)
 
 ## 5. Seguranca, Privacidade e Conformidade
 - [Politica de Seguranca e Privacidade (LGPD)](../SECURITY_AND_PRIVACY.md)

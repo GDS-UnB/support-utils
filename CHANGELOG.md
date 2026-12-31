@@ -5,6 +5,29 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ---
 
+## [1.1.0] - 2026-12-30
+
+Adiciona distribuição de **executáveis standalone** para Windows e Linux (sem necessidade de instalar Python nem internet na máquina do usuário).
+
+### Adicionado
+- **Empacotamento `PyInstaller --onedir` + `Inno Setup 6` (`packaging/`, `ADR-009`):**
+  - `packaging/entrypoint.py` com `multiprocessing.freeze_support()`, proteção de `stdout`/`stderr` para modo `--windowed` e flag `--self-check` (valida pacotes, temas do CustomTkinter, DLL nativa do `pdfium`, `configs/` e worker `spawn` real).
+  - `packaging/support_utils.spec` reproduzível com `upx=False`, exclusão explícita de módulos de dev/testes e metadados `VSVersionInfo` no Windows.
+  - `packaging/windows/installer.iss` (Inno Setup 6, `PrivilegesRequired=lowest`, PT-BR, instala em `%LocalAppData%\Programs` sem pedir admin, menu iniciar, atalho opcional e desinstalador).
+  - `packaging/linux/instalar_atalho.sh` e `README_LINUX.txt` para o pacote `.tar.gz` (gera atalho `.desktop` com caminho absoluto).
+- **Automação multi-SO no GitHub Actions:**
+  - `.github/workflows/release.yml` ampliado com `build-windows` (`setup.exe` + `portable.zip`), `build-linux` (`.tar.gz`), `SHA256SUMS.txt` unificado e atestação SLSA (`actions/attest-build-provenance`).
+  - `.github/workflows/build-smoke.yml` validando builds Windows e Linux + `--self-check` automaticamente em PRs que alterem empacotamento/dependências.
+- **Suporte a execução congelada em `src/`:**
+  - `get_app_root()` centralizado em `src/support_utils/core/os_utils.py` (com testes unitários em `tests/test_core.py`) e adotado pelas fachadas de `pdf_converter`, `unifier` e `reconciler`.
+- **Grupo opcional `build = ["pyinstaller>=6.10"]`** em `pyproject.toml` (travado em `uv.lock`, fora de `requirements.txt`).
+- **Documentação atualizada:** `ADR-009`, `README.md` (3 opções de download priorizando executáveis), `docs/INDEX.md`, `docs/GUIA_SONARCLOUD_E_CI.md`, `docs/TROUBLESHOOTING.md` e `SECURITY_AND_PRIVACY.md`.
+
+### Alterado
+- Versão do pacote promovida de `1.0.0` para `1.1.0` (com teste de sincronismo contra `pyproject.toml` em `tests/test_cli.py`).
+
+---
+
 ## [1.0.0] - 2026-12-29
 
 Primeira versão estável unificada da Central de Suporte (`src/support_utils/`).

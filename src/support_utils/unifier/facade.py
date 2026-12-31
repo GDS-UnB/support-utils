@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from support_utils.core.config import load_json_config, resolve_path
-from support_utils.core.os_utils import configure_logging, open_path_cross_platform
+from support_utils.core.os_utils import configure_logging, get_app_root, open_path_cross_platform
 from support_utils.unifier import (
     PositionalUnionPlan,
     UnificationEngine,
@@ -96,12 +96,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg: dict[str, Any] = {}
-    base_dirs = [Path.cwd(), Path(__file__).resolve().parents[3]]
+    app_root = get_app_root()
+    base_dirs = [Path.cwd(), app_root]
     if args.config:
         cfg_path = Path(args.config).resolve()
         try:
             cfg = load_json_config(cfg_path)
-            base_dirs = [cfg_path.parent, Path(__file__).resolve().parents[3], Path.cwd()]
+            base_dirs = [cfg_path.parent, app_root, Path.cwd()]
         except Exception as exc:
             logger.error("Erro ao carregar configuracao: %s", exc)
             return 1

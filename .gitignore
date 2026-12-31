@@ -31,6 +31,7 @@ MANIFEST
 #   before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
+!packaging/support_utils.spec
 
 # Installer logs
 pip-log.txt
@@ -222,3 +223,7 @@ dados/
 agent_artifacts/
 pytest-results.xml
 .deps_hash
+dist_installers/
+release_assets/
+*.exe
+SHA256SUMS.txt

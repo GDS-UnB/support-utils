@@ -66,8 +66,14 @@ def test_cli_gds_preview_apply_and_error(tmp_path: Path, capsys) -> None:
 
 
 def test_package_and_subpackage_versions_stay_in_sync() -> None:
+    import re
+
     import support_utils
     import support_utils.core as core_pkg
     import support_utils.hub as hub_pkg
 
-    assert support_utils.__version__ == core_pkg.__version__ == hub_pkg.__version__ == "1.0.0"
+    pyproject_text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, flags=re.MULTILINE)
+    assert match is not None
+    expected = match.group(1)
+    assert support_utils.__version__ == core_pkg.__version__ == hub_pkg.__version__ == expected

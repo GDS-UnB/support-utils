@@ -1,0 +1,90 @@
+name: Build Smoke (Executaveis)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/support_utils/core/os_utils.py"
+      - "src/support_utils/frozen.py"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/build-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-windows:
+    name: Build Smoke (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Instalar runtime + build (sem dev)
+        run: uv sync --locked --extra build --no-build
+
+      - name: Compilar com PyInstaller
+        run: uv run --no-sync pyinstaller --clean --noconfirm packaging/support_utils.spec
+
+      - name: Executar --self-check no binario congelado
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath ".\dist\CentralSuporteGDS\CentralSuporteGDS.exe" -ArgumentList "--self-check" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) {
+            Write-Error "Self-check Windows falhou com exit code $($proc.ExitCode)."
+            exit $proc.ExitCode
+          }
+
+      - name: Testar compilacao do instalador Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "Inno Setup 6 (ISCC.exe) nao encontrado no runner."
+            exit 1
+          }
+          & $iscc "/DAppVersion=0.0.0-smoke" "packaging\windows\installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem "dist_installers" | Select-Object Name, Length
+
+  smoke-linux:
+    name: Build Smoke (Linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Instalar Tk + Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb python3-tk
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Instalar runtime + build (sem dev)
+        run: uv sync --locked --extra build --no-build
+
+      - name: Compilar com PyInstaller
+        run: uv run --no-sync pyinstaller --clean --noconfirm packaging/support_utils.spec
+
+      - name: Executar --self-check sob Xvfb
+        run: xvfb-run -a ./dist/CentralSuporteGDS/CentralSuporteGDS --self-check
